@@ -48,7 +48,7 @@ foreach($name in @('vosk-android-0.3.75','jna-5.18.1')){
 $javaClasses = Join-Path $out 'classes.jar'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $source 'java') -Filter '*.java' -Recurse -File | Select-Object -ExpandProperty FullName)
 Run-Native $aapt @('compile','--dir',(Join-Path $source 'res'),'-o',$compiled)
-Run-Native $aapt @('link','-o',$unsigned,'-I',$androidJar,'--manifest',$manifest,'--min-sdk-version','31','--target-sdk-version','35','--version-code','11','--version-name','0.11','-A',$assetDir,$compiled)
+Run-Native $aapt @('link','-o',$unsigned,'-I',$androidJar,'--manifest',$manifest,'--min-sdk-version','31','--target-sdk-version','35','--version-code','12','--version-name','0.12','-A',$assetDir,$compiled)
 Run-Native $javac (@('--release','17','-encoding','UTF-8','-classpath',("$androidJar;$zxing;"+($runtimeJars -join ';')),'-d',$classes) + $sources)
 Run-Native $jar @('--create','--file',$javaClasses,'-C',$classes,'.')
 Run-Native $d8 (@('--min-api','31','--lib',$androidJar,'--output',$dex,$javaClasses,$zxing)+$runtimeJars)

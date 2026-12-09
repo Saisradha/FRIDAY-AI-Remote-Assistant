@@ -46,6 +46,9 @@ namespace JarvisLink
         private readonly string home = AppDomain.CurrentDomain.BaseDirectory;
 
         private Process session;
+        private bool sessionMesh;
+        private string meshFailure;
+        private readonly Button internet=new Button();
         private bool exiting, receivedQr, receivedCode;
 
         private sealed class NetworkChoice
@@ -358,15 +361,75 @@ namespace JarvisLink
             words.Controls.Add(Caption(desc,10,Muted),0,2);
             frame.Controls.Add(words,1,0);return frame;
         }
-        private Control Tile(string icon,string name,string detail,Action action)
+
+        private sealed class QuickActionButton:Button
         {
-            var card=new RoundedCard{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0,0,9,0),Padding=new Padding(8,7,8,7)};
-            card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,53));card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            var art=new Glyph(icon);card.Controls.Add(art,0,0);
-            var b=new Button{Text=name+"  ›"+Environment.NewLine+detail,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(4,0,0,0)};
-            b.AccessibleName=name;StyleButton(b,false);b.BackColor=PanelColor;b.ForeColor=Ink;b.Click+=delegate{action();};
-            art.Cursor=Cursors.Hand;art.Click+=delegate{action();};card.Controls.Add(b,1,0);return card;
+            private readonly string glyph,description;
+            private bool hot,pressed;
+            private readonly Font detailFont=new Font("Segoe UI",8.5f,FontStyle.Regular);
+            internal QuickActionButton(string icon,string name,string detail,int gutter){
+                glyph=icon;description=detail;Text=name;AccessibleName=name;AccessibleDescription=detail;
+                Dock=DockStyle.Fill;Margin=new Padding(0,0,gutter,0);Cursor=Cursors.Hand;TabStop=true;
+                FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;UseVisualStyleBackColor=false;
+                Font=new Font("Segoe UI",9.5f,FontStyle.Bold);
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+            }
+            protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
+            protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;pressed=false;Invalidate();}
+            protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
+            protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
+            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+            protected override void Dispose(bool disposing){if(disposing)detailFont.Dispose();base.Dispose(disposing);}
+            protected override void OnPaint(PaintEventArgs e){
+                if(ClientSize.Width<4||ClientSize.Height<4)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Shade(Canvas));
+                float unit=g.DpiX/96f;
+                int inset=Math.Max(8,(int)Math.Round(12*unit));
+                int size=Math.Min((int)Math.Round(36*unit),Height-2*inset);
+                if(size<8)return;
+                var bounds=new Rectangle(1,1,Width-3,Height-3);
+                using(var card=Curve(bounds,(int)Math.Round(11*unit)))
+                using(var fill=new SolidBrush(Shade(hot||pressed?Pale:PanelColor)))
+                using(var edge=new Pen(Shade(Focused||hot?Accent:Edge),Focused&&ShowFocusCues?2f:1f)){
+                    g.FillPath(fill,card);g.DrawPath(edge,card);
+                }
+                var icon=new Rectangle(inset,(Height-size)/2,size,size);
+                using(var well=Curve(icon,(int)Math.Round(8*unit)))
+                using(var fill=new SolidBrush(Shade(Pale)))g.FillPath(fill,well);
+                var saved=g.Save();
+                g.TranslateTransform(icon.X,icon.Y);g.ScaleTransform(size/36f,size/36f);
+                using(var pen=new Pen(Shade(Accent),1.9f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                    if(glyph=="folder")g.DrawLines(pen,new[]{new Point(8,25),new Point(8,12),new Point(16,12),new Point(19,16),new Point(28,16),new Point(28,25),new Point(8,25)});
+                    else if(glyph=="transfer"){
+                        g.DrawLines(pen,new[]{new Point(8,17),new Point(13,12),new Point(18,17)});
+                        g.DrawLine(pen,13,12,13,25);
+                        g.DrawLines(pen,new[]{new Point(18,21),new Point(23,26),new Point(28,21)});
+                        g.DrawLine(pen,23,13,23,26);
+                    }else{
+                        g.DrawRectangle(pen,8,10,20,14);g.DrawLine(pen,18,24,18,28);g.DrawLine(pen,13,28,23,28);
+                    }
+                }
+                g.Restore(saved);
+                int left=icon.Right+Math.Max(6,(int)Math.Round(10*unit)),width=Width-left-inset;
+                if(width<10)return;
+                var titleFlags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine;
+                var detailFlags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak|TextFormatFlags.TextBoxControl;
+                int titleHeight=(int)Math.Ceiling(Font.GetHeight(g))+2;
+                int maxDetail=(int)Math.Ceiling(detailFont.GetHeight(g))*2+2;
+                int detailHeight=Math.Min(maxDetail,TextRenderer.MeasureText(g,description,detailFont,new Size(width,maxDetail),detailFlags).Height);
+                int y=Math.Max(5,(Height-titleHeight-detailHeight-3)/2);
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(left,y,width,titleHeight),Shade(Ink),titleFlags);
+                TextRenderer.DrawText(g,description,detailFont,new Rectangle(left,y+titleHeight+3,width,detailHeight),Shade(Muted),detailFlags);
+            }
         }
+        private Control Tile(string icon,string name,string detail,Action action,int gutter=10)
+        {
+            var tile=new QuickActionButton(icon,name,detail,gutter);
+            tile.Click+=delegate{action();};return tile;
+        }
+
+
 
         private PhonePreviewWindow phonePreview;
         private PhoneFolderWindow phoneFolder;
@@ -531,7 +594,7 @@ namespace JarvisLink
                     tile.Controls.Add(detailTransfers,0,4);break;
                 case Page.Devices:
                     title="Connected Devices";subtitle="Check your Windows laptop and Android phone.";
-                    topic="This laptop and phone";description="Pair over the same trusted Wi-Fi. Stop the connection to invalidate the existing pairing code and remove access.";
+                    topic="This laptop and phone";description="Pair locally or start a private internet link. Stop the connection to invalidate the pairing code and remove access.";
                     PageAction(actions,0,"Pair or manage connection",()=>ShowPairing(""),true);
                     detailDisconnect=PageAction(actions,1,"Stop connection",()=>StopSession("Connection stopped. The old pairing code is invalid."));
                     break;
@@ -571,7 +634,7 @@ namespace JarvisLink
             var connection=Card(35,27,42,59,1,0,31,38);connection.Padding=new Padding(18,12,18,12);connection.Margin=new Padding(0);content=connection;
             pairWindow.Controls.Add(connection);
             connection.Controls.Add(Caption("Connect your devices",19,Ink,true),0,0);
-            connection.Controls.Add(Caption("Pair securely on the same trusted Wi-Fi.",10,Muted),0,1);
+            connection.Controls.Add(Caption("Use local Wi-Fi or a private Tailscale link.",10,Muted),0,1);
             var selects=Horizontal(-100,79);
             networks.DropDownStyle=ComboBoxStyle.DropDownList;networks.Dock=DockStyle.Fill;networks.ForeColor=Ink;networks.BackColor=PanelColor;
             networks.AccessibleName="Network adapter";networks.SelectedIndexChanged+=delegate{if(session==null)SetActive(false);};
@@ -598,9 +661,12 @@ namespace JarvisLink
             code.Controls.Add(shortCode,0,1);code.Controls.Add(Caption("Start a connection to generate a code.",9,Muted),0,2);
             scan.Controls.Add(code,1,0);connection.Controls.Add(scan,0,5);
             State(connection,status,6,"Select your network, then start.");status.AccessibleName="Connection status";
-            var actions=Horizontal(-50,-50);start.Text="Start connection";stop.Text="Stop connection";StyleButton(start,true);StyleButton(stop,false);
+            var actions=Horizontal(-34,-33,-33);
+            start.Text="Start local";stop.Text="Stop connection";internet.Text="Connect over internet";
+            StyleButton(start,true);StyleButton(stop,false);StyleButton(internet,false);
+            internet.Click+=delegate{OpenInternetSetup();};
             start.Click+=delegate{StartSession();};stop.Click+=delegate{StopSession("Connection stopped. The old pairing code is invalid.");};
-            actions.Controls.Add(start,0,0);actions.Controls.Add(stop,1,0);connection.Controls.Add(actions,0,7);
+            actions.Controls.Add(start,0,0);actions.Controls.Add(internet,1,0);actions.Controls.Add(stop,2,0);connection.Controls.Add(actions,0,7);
         }
         public ControlWindow()
         {
@@ -616,16 +682,16 @@ namespace JarvisLink
             word.Controls.Add(Caption("FRIDAY",16.5f,Ink,true),0,0);word.Controls.Add(Caption("COMMAND CENTER",7.5f,Muted,true),0,1);
             brand.Controls.Add(word,1,0);rail.Controls.Add(brand,0,0);
             var scroller=new Panel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
-            var main=Stack(new TableLayoutPanel(),174,119,45,86,0);main.Padding=new Padding(20,17,17,15);
+            var main=Stack(new TableLayoutPanel(),174,119,40,102,0);main.Padding=new Padding(20,17,17,15);
             main.MinimumSize=new Size(740,625);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
             var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
-            var heroGrid=Horizontal(-100,148,148);heroGrid.BackColor=Color.Transparent;var heroCopy=Stack(new TableLayoutPanel(),27,50,43,0);heroCopy.BackColor=Color.Transparent;
+            var heroGrid=Horizontal(-50,148,-50);heroGrid.BackColor=Color.Transparent;var heroCopy=Stack(new TableLayoutPanel(),27,50,43,0);heroCopy.BackColor=Color.Transparent;
             heroCopy.Controls.Add(Caption("FRIDAY  /  COMMAND CENTER",9,Accent,true),0,0);
-            heroCopy.Controls.Add(Caption("Device Command Center",25,Ink,true),0,1);
+            heroCopy.Controls.Add(Caption("Command Center",24,Ink,true),0,1);
             heroCopy.Controls.Add(Caption("Pair your devices, manage access, and track transfers.",10,Muted),0,2);
             heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);var pairCol=Stack(new TableLayoutPanel(),43,40,0);pairCol.BackColor=Color.Transparent;
             var pair=new Button{Text="+  Pair device"};StyleButton(pair,true);pair.Click+=delegate{ShowPairing("");};
-            pairCol.Controls.Add(pair,0,1);heroGrid.Controls.Add(pairCol,2,0);hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
+            pairCol.Controls.Add(pair,0,1);var pairLane=Horizontal(-100,148);pairLane.BackColor=Color.Transparent;pairLane.Controls.Add(pairCol,1,0);heroGrid.Controls.Add(pairLane,2,0);hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
             var devices=Horizontal(-50,52,-50);devices.Margin=new Padding(0,1,0,4);
             var first=DeviceCard("laptop","My Laptop","Windows  •  This device",laptopState);
             var second=DeviceCard("phone","My Phone","Android  •  FRIDAY app",phoneState);
@@ -633,11 +699,11 @@ namespace JarvisLink
             var join=Caption("⇄",19,Accent,true);join.TextAlign=ContentAlignment.MiddleCenter;devices.Controls.Add(join,1,0);
             devices.Controls.Add(second,2,0);main.Controls.Add(devices,0,1);
             main.Controls.Add(Caption("Quick Actions",17,Ink,true),0,2);
-            var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,-9,12);
+            var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,0,12);tiles.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>OpenPage(Page.Control)),0,0);
             tiles.Controls.Add(Tile("folder","Browse Files","Open File Explorer",()=>OpenPage(Page.Files)),1,0);
             tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>OpenPage(Page.Transfers)),2,0);
-            tiles.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare)),3,0);
+            tiles.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare),0),3,0);
             main.Controls.Add(tiles,0,3);
             var lower=Horizontal(-52,14,-48);
             var transfers=Card(35,26,0);transfers.Margin=new Padding(0);
@@ -648,7 +714,7 @@ namespace JarvisLink
             var state=Card(35,30,32,0);state.Margin=new Padding(0);
             state.Controls.Add(Caption("Connection Status",16,Ink,true),0,0);
             var summary=Caption("Sharing is off",11,Accent,true);status.TextChanged+=delegate{summary.Text=status.Text;};state.Controls.Add(summary,0,1);
-            state.Controls.Add(Caption("Encrypted pairing on your local network",10,Muted),0,2);
+            state.Controls.Add(Caption("Encrypted pairing on local or private networks",10,Muted),0,2);
             var revoke=new Button{Text="Open connection controls"};StyleButton(revoke,false);revoke.Click+=delegate{ShowPairing("");};
             var bottom=Stack(new TableLayoutPanel(),38,0);bottom.BackColor=Color.Transparent;bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,3);
             lower.Controls.Add(state,2,0);main.Controls.Add(lower,0,4);
@@ -747,19 +813,34 @@ namespace JarvisLink
             }
             return null;
         }
+        private void OpenInternetSetup()
+        {
+            if(session!=null)return;
+            using(var setup=new PrivateInternetDialog{Icon=Icon}){
+                if(setup.ShowDialog(pairWindow)==DialogResult.OK)
+                    StartConnection(setup.HostAddress,setup.PhoneAddress);
+            }
+        }
         private void StartSession()
         {
-            if(session!=null || !(networks.SelectedItem is NetworkChoice))return;
-            string node=NodePath(), server=Path.Combine(home,"server.cjs"), address=((NetworkChoice)networks.SelectedItem).Address;
+            var local=networks.SelectedItem as NetworkChoice;
+            if(local!=null)StartConnection(local.Address,null);
+        }
+        private void StartConnection(string address,string meshPeer)
+        {
+            if(session!=null)return;bool useMesh=meshPeer!=null;
+            string node=NodePath(), server=Path.Combine(home,"server.cjs");
             IPAddress parsed;
-            if(!IPAddress.TryParse(address,out parsed)||!PrivateAddress(parsed))return;
+            if(useMesh){
+                if(!PrivateInternetDialog.Valid(address)||!PrivateInternetDialog.Valid(meshPeer)||address==meshPeer)return;
+            }else if(!IPAddress.TryParse(address,out parsed)||!PrivateAddress(parsed))return;
             if(node==null){status.Text="Node.js was not found. Install Node.js LTS and reopen FRIDAY.";return;}
             if(!File.Exists(server)||(desktop.Checked&&!File.Exists(Path.Combine(home,"DesktopHelper.exe")))||(filesAccess.Checked&&!File.Exists(Path.Combine(home,"files.cjs")))){
                 status.Text="App files are missing. Keep FRIDAY.exe in its windows folder.";return;
             }
             bool share=desktop.Checked, allowFiles=filesAccess.Checked;
             var p=new Process();
-            p.StartInfo=new ProcessStartInfo(node,"server.cjs "+(share?"--desktop ":"")+(allowFiles?"--files ":"")+"--host "+address){
+            p.StartInfo=new ProcessStartInfo(node,"server.cjs "+(share?"--desktop ":"")+(allowFiles?"--files ":"")+(useMesh?"--mesh-peer "+meshPeer+" ":"")+"--host "+address){
                 WorkingDirectory=home, UseShellExecute=false, CreateNoWindow=true, WindowStyle=ProcessWindowStyle.Hidden,
                 RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true
             };
@@ -781,16 +862,21 @@ namespace JarvisLink
                 Later(()=>HandleLine(p,line,share));
             };
             p.ErrorDataReceived += (s,e)=> {
+                if(useMesh&&e.Data!=null&&e.Data.StartsWith("MESH ERROR ",StringComparison.Ordinal)&&e.Data.Length<=240){
+                    string message=e.Data.Substring(11);
+                    Later(()=>{if(session==p){meshFailure=message;status.Text=message;}});
+                    return;
+                }
                 if(e.Data!=null&&e.Data.IndexOf("already in use",StringComparison.OrdinalIgnoreCase)>=0)
                     Later(()=>{if(session==p) status.Text="Another FRIDAY connection is using the port. Stop the old session first.";});
             };
             p.Exited += (s,e) => Later(()=>{
                 if(session!=p)return;
                 if(status.Text.StartsWith("Another FRIDAY",StringComparison.Ordinal)) StopSession(status.Text);
-                else StopSession(receivedQr?"Connection ended. Start a new session to pair.":"Couldn't start. Close any old FRIDAY window and check your network.");
+                else StopSession(meshFailure??(receivedQr?"Connection ended. Start a new session to pair.":(useMesh?"Could not start the private link. Check that both devices are signed into the same Tailscale account.":"Couldn't start. Close any old FRIDAY window and check your network.")));
             });
-            session=p;
-            status.Text="Starting a private local connection..."; laptopState.Text="Starting local session"; phoneState.Text="Waiting to pair";
+            session=p;sessionMesh=useMesh;meshFailure=null;
+            status.Text=useMesh?"Checking your private internet link...":"Starting a private local connection..."; laptopState.Text="Starting local session"; phoneState.Text="Waiting to pair";
             SetActive(true);
             try {
                 if(!p.Start())throw new InvalidOperationException();
@@ -832,7 +918,10 @@ namespace JarvisLink
                 }
                 return;
             }
-            if(line.StartsWith("SHORT ",StringComparison.Ordinal))
+            if(sessionMesh&&line=="MESH READY"){
+                shortCode.Text="Scan QR";receivedCode=true;
+            }
+            else if(line.StartsWith("SHORT ",StringComparison.Ordinal))
             {
                 string value=line.Substring(6).Trim();
                 if(Regex.IsMatch(value,@"\A[0-9A-HJKMNP-TV-Z]{6}\z",RegexOptions.CultureInvariant))
@@ -882,7 +971,7 @@ namespace JarvisLink
             if(receivedQr&&receivedCode)
             {
                 deadline.Stop();
-                laptopState.ForeColor=Shade(Color.FromArgb(28,124,84));laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text="Scan the QR or enter the private code.";
+                laptopState.ForeColor=Shade(Color.FromArgb(28,124,84));laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text=sessionMesh?"Private internet link ready. Scan the QR from FRIDAY on Android.":"Scan the QR or enter the private code.";
                 status.ForeColor=Shade(Mint);
                 tray.Text=share?"FRIDAY (desktop active)":"FRIDAY (voice active)";
             }
@@ -915,13 +1004,13 @@ namespace JarvisLink
         private void SetActive(bool active)
         {
             start.Enabled=!active&&networks.SelectedIndex>=0;
-            stop.Enabled=active; trayStop.Enabled=active;
+            stop.Enabled=active; trayStop.Enabled=active;internet.Enabled=!active;
             networks.Enabled=!active; desktop.Enabled=!active; filesAccess.Enabled=!active; refresh.Enabled=!active;
         }
         private void StopSession(string message)
         {
             deadline.Stop();
-            Process p=session;session=null;
+            Process p=session;session=null;sessionMesh=false;meshFailure=null;
             outboxNotice="";
             if(phonePreview!=null)phonePreview.Close();
             if(phoneFolder!=null)phoneFolder.Close();

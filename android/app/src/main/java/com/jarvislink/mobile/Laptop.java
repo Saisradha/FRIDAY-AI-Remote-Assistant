@@ -21,8 +21,16 @@ final class Laptop {
     private final String host, token;
     private final byte[] fingerprint;
     private final int port;
+    private final boolean mesh;
+
+    boolean isMesh(){return mesh;}
 
     private Laptop(String host, int port, byte[] fingerprint, String token) {
+        this(host,port,fingerprint,token,false);
+    }
+
+    private Laptop(String host, int port, byte[] fingerprint, String token, boolean mesh) {
+        this.mesh = mesh;
         this.host = host;
         this.port = port;
         this.fingerprint = fingerprint;
@@ -34,7 +42,7 @@ final class Laptop {
     // The initial request carries only a fresh nonce. The secret never leaves the phone.
     // Verify the laptop's HMAC before pinning its certificate and sending any bearer token.
     static Laptop resolveCode(String raw) throws Exception {
-        if (raw.trim().startsWith("JARVIS1:")) return fromCode(raw);
+        if (raw.trim().startsWith("JARVIS1:")||raw.trim().startsWith("FRIDAY-MESH1:")) return fromCode(raw);
         final String alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
         String code = raw.toUpperCase(Locale.ROOT).replaceAll("[\\s-]", "")
             .replace('O','0').replace('I','1').replace('L','1');
@@ -106,16 +114,25 @@ final class Laptop {
 
     static Laptop fromCode(String raw) {
         String[] fields = raw.trim().split(":", -1);
-        if (fields.length != 5 || !fields[0].equals("JARVIS1") ||
+        boolean mesh=fields.length==5&&fields[0].equals("FRIDAY-MESH1");
+        if (fields.length != 5 || (!mesh&&!fields[0].equals("JARVIS1")) ||
             !fields[2].matches("[1-9][0-9]{0,4}") || !fields[3].matches("[0-9a-fA-F]{64}") ||
-            !fields[4].matches("[0-9a-fA-F]{64}") || !privateAddress(fields[1])) {
+            !fields[4].matches("[0-9a-fA-F]{64}") || !(mesh?meshAddress(fields[1]):privateAddress(fields[1]))) {
             throw new IllegalArgumentException("Invalid pairing code");
         }
         int p = Integer.parseInt(fields[2]);
-        if (p > 65535) throw new IllegalArgumentException("Invalid pairing code");
+        if (p > 65535 || (mesh&&p!=8765)) throw new IllegalArgumentException("Invalid pairing code");
         byte[] pin = new byte[32];
         for (int i = 0; i < pin.length; i++) pin[i] = (byte) Integer.parseInt(fields[3].substring(i*2, i*2+2), 16);
-        return new Laptop(fields[1], p, pin, fields[4].toLowerCase(Locale.ROOT));
+        return new Laptop(fields[1], p, pin, fields[4].toLowerCase(Locale.ROOT),mesh);
+    }
+
+    private static boolean meshAddress(String raw) {
+        String[] octets=raw.split("\\.",-1);
+        if(octets.length!=4||!octets[0].equals("100"))return false;
+        for(String o:octets)if(!o.matches("0|[1-9][0-9]{0,2}")||Integer.parseInt(o)>255)return false;
+        int second=Integer.parseInt(octets[1]);
+        return second>=64&&second<=127;
     }
 
     private static boolean privateAddress(String raw) {

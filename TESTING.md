@@ -17,4 +17,4 @@
 - Enable file access for a new Windows session. Choose a small test file in Android to upload, download it again, and verify the existing Windows copy cannot be overwritten.
 - Start a voice turn after allowing the microphone. FRIDAY uses the bundled Indian English recognizer and does not run arbitrary commands or upload audio.
 
-No public internet access or Windows administrator/lock screen bypass is included. NTFS supports atomic uploads; some removable filesystems can only be browsed or downloaded from.
+The private internet mode still needs a real Wi-Fi-to-cellular test on enrolled devices. Verify QR pairing, then disconnect Android Wi-Fi and check a command, file save and viewer; verify that disconnecting Tailscale stops access. No public listener or Windows administrator/lock screen bypass is included. NTFS supports atomic uploads; some removable filesystems can only be browsed or downloaded from.

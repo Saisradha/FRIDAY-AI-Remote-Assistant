@@ -6,7 +6,11 @@ Android connects directly to the Windows host on a trusted private network. The 
 
 The Windows host dispatches supported actions, talks to the desktop helper for capture/input, and restricts file operations to authorized Windows locations. Android includes an offline English recognizer and constrained command handling. This is not a model-driven agent. Android controls Windows through Live Desktop. The reverse phone preview is view-only and requires explicit Android screen-capture consent and an open Windows viewer. A selected-folder snapshot is read-only metadata and expires when its one-shot viewer request is consumed. Windows file offers are selected locally, held for the session and saved explicitly on Android. Phone artifact transport reuses the pinned and authenticated LAN connection, with bounded payloads and no new public listener. Windows-to-Android input control is not implemented.
 
-## Proposed Remote Mode boundary
+## Private internet mode (Tailscale)
+
+In a separately started internet session, Windows validates the laptop and selected same-account Android phone against the local Tailscale client, binds only to the laptop's Tailscale address, and admits only the selected peer IP. It revalidates device identity during the session. FRIDAY then uses its own pinned TLS and a new per-session random bearer credential carried by the remote QR. LAN pairing is unchanged.
+
+## Future standalone Remote Mode boundary
 
 The isolated Windows device-trust module tests owner approval, short-lived signed signaling challenges and revocation. It is in-memory, not connected to a network route, and is not a remote session implementation.
 

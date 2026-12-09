@@ -38,7 +38,7 @@ public final class PairScannerActivity extends Activity implements SurfaceHolder
         });
         info=new TextView(this);
         info.setTextColor(Color.WHITE);info.setTextSize(18);
-        info.setText("Point your phone at the Jarvis Link QR code on your laptop.");
+        info.setText("Point your phone at the private FRIDAY QR code on your laptop.");
         root.addView(info);
         SurfaceView view=new SurfaceView(this);
         view.getHolder().addCallback(this);

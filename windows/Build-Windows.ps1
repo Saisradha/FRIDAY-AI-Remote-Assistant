@@ -9,7 +9,7 @@ foreach($pair in @(@('DesktopHelper.cs','DesktopHelper.exe','exe'),@('JarvisLink
  if($pair[2] -eq 'winexe'){
    $icon=Join-Path $PSScriptRoot 'Friday.ico'
    $brandArgs=@("/win32icon:$icon","/resource:$icon,Friday.ico","/reference:System.Web.Extensions.dll")
-   $sources+=@((Join-Path $PSScriptRoot "PhonePreviewWindow.cs"),(Join-Path $PSScriptRoot "PhoneFolderWindow.cs"))
+   $sources+=@((Join-Path $PSScriptRoot "PhonePreviewWindow.cs"),(Join-Path $PSScriptRoot "PhoneFolderWindow.cs"),(Join-Path $PSScriptRoot "PrivateInternetDialog.cs"))
  }
  & $csc @brandArgs /nologo "/target:$($pair[2])" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$out" @sources
  if($LASTEXITCODE){throw "Compilation failed: $($pair[0])"}

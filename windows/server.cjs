@@ -16,6 +16,7 @@ const {createShort}=require('./pair-six.cjs');
 const {createPhonePreview}=require('./phone-preview.cjs');
 const {makePhoneFolder}=require('./phone-folder.cjs');
 const {createFiles}=require('./files.cjs');
+const {openMesh}=require('./private-mesh.cjs');
 const PORT = 8765;
 const APP = 'Jarvis Link';
 const MAX_BODY = 1024;
@@ -44,7 +45,7 @@ function normalize(text) {
   return text.trim().toLowerCase().replace(/[.!?]+$/, '').trim().replace(/[\s-]+/g, ' ');
 }
 
-function allowedAddress(ip, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}) {
+function allowedAddress(ip, loopback = false) {
   if (!net.isIPv4(ip)) return false;
   const [a, b] = ip.split('.').map(Number);
   return (loopback && ip === '127.0.0.1') || a === 10 ||
@@ -156,14 +157,16 @@ function reply(res, status, ok, message) {
   res.end(payload);
 }
 
-function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}) {
+function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}, sessionPeer = null) {
   let busy = false;
   const server = https.createServer({
     key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2',
     maxHeaderSize: 8192, headersTimeout: 8000, requestTimeout: files ? 600000 : 8000,
     handshakeTimeout: 8000, keepAliveTimeout: 1000
   }, async (req, res) => {
-    if (!allowedAddress(req.socket.remoteAddress, loopback)) return reply(res, 403, false, 'Local network only.');
+    const peer=req.socket.remoteAddress;
+    if (!(sessionPeer?sessionPeer(peer):allowedAddress(peer,loopback)))
+      return reply(res,403,false,sessionPeer?'This private mesh session is restricted to the selected phone.':'Local network only.');
     if(req.method==='GET'&&pairSix&&req.url.startsWith('/v1/pair6/')){
       const response=pairSix.handle(req.url,req.socket.remoteAddress);
       if(response)return reply(res,...response);
@@ -297,18 +300,25 @@ async function main() {
   const share=flags.has('--desktop');
   const allowFiles=flags.has('--files');
 
-  if (args.length && (args.length !== 2 || args[0] !== '--host')) {
-    throw new Error('Usage: node server.cjs [--desktop] [--files] [--host <your Wi-Fi IPv4 address>]');
+  const tray=process.env.JARVIS_TRAY==='1';
+  const meshRequested=args[0]==='--mesh-peer';
+  if (meshRequested ? (!tray || args.length!==4 || args[2]!=='--host') :
+      (args.length && (args.length !== 2 || args[0] !== '--host'))) {
+    throw new Error('Usage: node server.cjs [--desktop] [--files] [--host <local IP>]. Configure Remote mode from the Windows dashboard.');
   }
-  const host = args[1] || await selectHost();
-  if (!allowedAddress(host) || !interfaces().some((entry) => entry.address === host)) {
+  const host=(meshRequested?args[3]:args[1]) || await selectHost();
+  let mesh=null;
+  if(meshRequested){
+    try{mesh=await openMesh(host,args[1]);}
+    catch(err){console.error('MESH ERROR '+err.message);process.exitCode=1;return;}
+  }else if(!allowedAddress(host)||!interfaces().some(entry=>entry.address===host)){
     throw new Error('Select a currently assigned private IPv4 address.');
   }
-  const tls = await localCertificate(host);
-  const pairing=credentials(host,tls.fingerprint); const token=pairing.token;
-    const desktop=share?makeDesktop():null;
-  const tray=process.env.JARVIS_TRAY==='1';
-  const pairSix=tray?createShort(host,tls.fingerprint,token,line=>console.log(line)):null;
+  const tls=await localCertificate(host);
+  const pairing=mesh?null:credentials(host,tls.fingerprint);
+  const token=mesh?randomBytes(32):pairing.token;
+  const desktop=share?makeDesktop():null;
+  const pairSix=tray&&!mesh?createShort(host,tls.fingerprint,token,line=>console.log(line)):null;
   const tick=pairSix?setInterval(()=>pairSix.expire(),1000):null;
   if(tick)tick.unref();
   const selected=Object.values(os.networkInterfaces()).flat().find(e=>e&&e.address===host);
@@ -320,9 +330,10 @@ async function main() {
   const emitPhoneData=line=>process.stdout.write(line+'\n');
   const preview=tray?createPhonePreview(emitPhoneData,()=>!process.stdout.writableNeedDrain):null;
   const folder=tray&&files?makePhoneFolder(emitPhoneData):null;
-  const server = serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,peerInSubnet,{preview,folder});
+  const capabilityPeer=mesh?mesh.permits:peerInSubnet;
+  const server=serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,capabilityPeer,{preview,folder},mesh?mesh.permits:null);
   if(share) console.log('DESKTOP SHARING ENABLED for this session. Only share the code with your own phone.');
-  let stopped=false;
+  let stopped=false,meshRefresh=null;
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? 'Port ' + PORT + ' is already in use.' :
       'Could not listen on the selected network address.');
@@ -332,11 +343,21 @@ async function main() {
   server.listen(PORT, host, () => {
     console.log('\n' + APP + ' is ready. Enter the pairing code in your Android app.');
     console.log('Keep it private. It authorizes commands until this window is closed.\n');
-    const pairingCode='JARVIS1:' + host + ':' + PORT + ':' + tls.fingerprint + ':' + token.toString('hex');
+    const pairingCode=(mesh?'FRIDAY-MESH1:':'JARVIS1:')+host+':'+PORT+':'+tls.fingerprint+':'+token.toString('hex');
     if (process.env.JARVIS_TRAY==='1') {
-      console.log('SHORT '+pairSix.code);
+      if(mesh){
+        meshRefresh=setInterval(async()=>{
+          if(!await mesh.refresh()&&!stopped){
+            console.error('MESH ERROR The selected phone or Tailscale interface changed. Start a new Remote session.');
+            stop(1);
+          }
+        },10000);
+        meshRefresh.unref();
+        console.log('MESH CODE '+pairingCode);
+      }else console.log('SHORT '+pairSix.code);
       console.log('QR '+matrix(pairingCode).map(row=>row.map(v=>v?'1':'0').join('')).join('/'));
       console.log('MODE '+(share?'Desktop sharing is on':'Voice commands only'));
+      if(mesh)console.log('MESH READY');
       return;
     }
     if (process.stdout.isTTY) {
@@ -349,7 +370,9 @@ async function main() {
   const stop = (code=0) => {
     if(stopped)return; stopped=true;
     if(preview)preview.close();if(folder)folder.setOpen(false);
-    if(desktop) desktop.stop(); if(tick)clearInterval(tick); if(pairSix)pairSix.clear(); pairing.dispose();
+    if(desktop) desktop.stop(); if(tick)clearInterval(tick); if(pairSix)pairSix.clear(); if(pairing)pairing.dispose();
+    if(meshRefresh)clearInterval(meshRefresh);
+    if(mesh){mesh.close();token.fill(0);}
     server.close(() => process.exit(typeof code==='number'?code:0));
     server.closeAllConnections();
   };

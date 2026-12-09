@@ -9,7 +9,7 @@ Control your own Windows laptop from Android on a trusted local network. FRIDAY 
 3. Pair on Android by scanning the QR or entering the six-character code. With a typed code, approve only after comparing the verification codes.
 4. In Android, open laptop controls for **Live Desktop** or **Browse laptop files**. Use Android's file picker to save a download or choose an upload. Click **Stop connection** on Windows to revoke access.
 
-File transfers are limited to 512 MiB each, run as the current Windows user, and cannot overwrite existing files. Uploads require a supported Windows filesystem such as NTFS. Network drives, junction targets and privileged Windows screens are not supported. For this version, keep both devices on the same trusted Wi-Fi; do not forward any ports. Voice recognizes Indian English locally and handles supported commands; it does not run arbitrary shell commands.
+File transfers are limited to 512 MiB each, run as the current Windows user, and cannot overwrite existing files. Uploads require a supported Windows filesystem such as NTFS. Network drives, junction targets and privileged Windows screens are not supported. Use the same trusted Wi-Fi or the private internet link below. Do not forward any public ports. Voice recognizes Indian English locally and handles supported commands; it does not run arbitrary shell commands.
 
 ## Use FRIDAY from Windows
 
@@ -17,7 +17,16 @@ File transfers are limited to 512 MiB each, run as the current Windows user, and
 - **Screen Share > View phone screen**: open the viewer on Windows. On the paired Android phone, open **Remote control > Share phone screen** and approve the Android capture prompt. This is view-only; close the Windows viewer or stop on the phone to end it.
 - **Files > View shared phone files**: open the viewer on Windows, then choose **Share a phone folder** on the phone and confirm. Windows shows only the names, types and optional sizes in that selected folder, not a browsable copy of all phone storage.
 
-These features are for a paired, trusted local network. Phone folder sharing and transfers also require File access to be enabled for the Windows session. FRIDAY does not support control of the Android screen from Windows, unrestricted phone storage, or connections across different networks in this release. Do not forward ports or expose the existing listener.
+These features require a paired FRIDAY session. Phone folder sharing and transfers also require File access to be enabled on Windows. FRIDAY does not support controlling the Android screen from Windows or unrestricted phone storage.
+
+## Connect across networks
+
+1. Install Tailscale on Windows and Android and sign both devices into the same personal account. Keep Tailscale running on both.
+2. In the Windows FRIDAY connection controls, choose the permissions for the session and click **Connect over internet**. Enter the Android device's Tailscale IPv4 address; the Windows address is filled in if detected.
+3. Scan the private QR in FRIDAY on Android. Internet sessions do not use the local six-character pairing code. Do not post a pairing QR or code online.
+4. To test, keep Windows on Wi-Fi, turn off Wi-Fi on Android, leave Tailscale on, and try a non-sensitive action and a test file over cellular. Keep Windows awake and FRIDAY running.
+
+This mode is built for a user-selected, same-account Android phone over Tailscale. FRIDAY binds to the verified adapter and preserves its TLS pin and per-session permissions. No public port forwarding and no shared/public device are supported. A new session requires a new QR. The LAN mode remains available without Tailscale.
 
 ## Build from source on Windows
 

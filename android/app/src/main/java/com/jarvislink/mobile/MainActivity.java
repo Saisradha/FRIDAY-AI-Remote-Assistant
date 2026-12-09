@@ -170,13 +170,13 @@ public final class MainActivity extends Activity {
         add(about,label(versionLabel(),14,SOFT),5);
 
         LinearLayout remote=sections[3];
-        remote.addView(heading("Remote mode",27));
+        remote.addView(heading("Remote control",27));
         add(remote,label("Use your Windows laptop from this phone.",14,SOFT),4);
         LinearLayout remoteCard=card(remote);
         remoteCard.addView(heading("Windows laptop",19));
         remoteState=label("",14,MINT);add(remoteCard,remoteState,5);
         add(remoteCard,label("Local · same Wi-Fi",14,SOFT),6);
-        add(remoteCard,label("Over-internet access is not available in this build.",13,SOFT),4);
+        add(remoteCard,label("For a different network, use the private link set up on Windows and keep Tailscale active on both devices.",13,SOFT),4);
         desktopAction=button("Open live desktop",true,v->openDesktopFromUi());
         add(remoteCard,desktopAction,10);
         add(remoteCard,button("Manage connection",false,v->showSection(1)),7);
@@ -391,7 +391,7 @@ public final class MainActivity extends Activity {
                 if (closed || match != session) return;
                 busy = false;
                 laptop = outcome == null ? proposed : null;
-                state.setText(outcome == null ? "Connected | encrypted Wi-Fi" : outcome);
+                state.setText(outcome == null ? (proposed.isMesh()?"Connected | private internet link":"Connected | local network") : outcome);
                 if(outcome==null)showSection(1);
                 refresh();
             });
@@ -631,8 +631,8 @@ public final class MainActivity extends Activity {
         chat.setEnabled(!busy); chat.setAlpha(chat.isEnabled()?1f:.45f);
         scan.setEnabled(!busy && laptop == null); scan.setVisibility(laptop==null?View.VISIBLE:View.GONE);
         boolean paired = laptop != null;
-        homeState.setText(paired ? "Paired · encrypted Wi-Fi" : "Not paired");
-        remoteState.setText(paired ? "Paired · encrypted Wi-Fi" : "Waiting for laptop");
+        homeState.setText(paired ? (laptop.isMesh()?"Paired via private internet link":"Paired via local network") : "Not paired");
+        remoteState.setText(paired ? (laptop.isMesh()?"Paired via private internet link":"Paired via local network") : "Waiting for laptop");
         deviceTitle.setText(paired?"Connected devices":"Connect your devices");
         pairEntry.setVisibility(paired?View.GONE:View.VISIBLE);
         pairGuide.setVisibility(paired?View.GONE:View.VISIBLE);
