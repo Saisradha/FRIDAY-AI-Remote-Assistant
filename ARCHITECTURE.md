@@ -8,7 +8,7 @@ The Windows host dispatches supported actions, talks to the desktop helper for c
 
 ## Private internet mode (Tailscale)
 
-In a separately started internet session, Windows validates the laptop and selected same-account Android phone against the local Tailscale client, binds only to the laptop's Tailscale address, and admits only the selected peer IP. It revalidates device identity during the session. FRIDAY then uses its own pinned TLS and a new per-session random bearer credential carried by the remote QR. LAN pairing is unchanged.
+In a separately started internet session, Windows validates the laptop and selected same-account Android phone against the local Tailscale client, binds only to the laptop's Tailscale address, and admits only the selected peer IP. It revalidates device identity during the session. FRIDAY then uses its own pinned TLS and a new random bearer credential carried by the remote QR. Temporary mode discards it when the session ends. If both devices opt into remembering, a successful pinned status request creates a per-user Windows DPAPI vault entry tied to the exact Tailscale peer, and Android stores the paired credential encrypted with its Android Keystore key. The Windows listener can use the approved identity again without displaying pairing material. The same local pairing and capability rules still apply, and no listener bypasses Windows sign-in or protected desktop.
 
 ## Future standalone Remote Mode boundary
 

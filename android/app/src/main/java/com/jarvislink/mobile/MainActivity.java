@@ -39,6 +39,11 @@ public final class MainActivity extends Activity {
     private SpeechRecognizer speech;
     private EditText code, command;
     private TextView state, result, hint, homeState, remoteState, deviceTitle; private Button desktopAction; private LinearLayout[] sections; private Button[] tabs; private LinearLayout pairEntry, pairGuide; private ScrollView pageScroll; private LinearLayout navigation; private Button brandSettings; private int activeSection; private int resultTone=MINT;
+    private LinearLayout rememberedCard, rememberedList;
+    private RememberedLaptop.Row[] rememberedRows=new RememberedLaptop.Row[0];
+    private final java.util.HashMap<String,String> rememberedStates=new java.util.HashMap<>();
+    private boolean rememberedUnavailable;
+    private String rememberedActiveId;
     private Button pair, disconnect, mic, send, live, scan, chat, fileButton; private DesktopPanel panel; private FilesPanel filesPanel; private ChatCallPanel chatPanel;
 
     @Override public void onCreate(Bundle saved) {
@@ -112,10 +117,14 @@ public final class MainActivity extends Activity {
         state.setPadding(dp(12),dp(9),dp(12),dp(9));
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(pairCard,state,8);
+        rememberedCard=card(devices);
+        rememberedCard.addView(heading("Remembered laptops",20));
+        add(rememberedCard,label("Tap a saved laptop to connect without a QR. FRIDAY must be running on Windows.",14,SOFT),6);
+        rememberedList=column();add(rememberedCard,rememberedList,6);
         pairEntry=card(devices);
         AppAppearance.bind(pairEntry,p->pairEntry.setBackground(gradient(p.map(0xffe7e9ff),p.map(0xfff6f8ff),p.map(0xffd5f7f3))));
         pairEntry.addView(heading("Pair this phone",20));
-        add(pairEntry,label("Scan the QR from FRIDAY on Windows, or enter its six-character code.",14,SOFT),6);
+        add(pairEntry,label("Scan the QR from FRIDAY on Windows, or enter its six-character code. A remembered private-link QR saves the laptop to this list after it connects.",14,SOFT),6);
         code=field("Enter pairing code",InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,240);
         code.setContentDescription("Pairing code from laptop");
         code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -248,6 +257,7 @@ public final class MainActivity extends Activity {
         pageScroll=scroll;
         boolean onboarded=getSharedPreferences("friday_onboarding",MODE_PRIVATE).getBoolean("complete",false);
         showSection(saved==null?(onboarded?0:4):saved.getInt("friday_page",onboarded?0:4));
+        loadRemembered();
         refresh();
     }
 
@@ -358,46 +368,142 @@ public final class MainActivity extends Activity {
         if(filesPanel!=null&&filesPanel.onPickerResult(request,resultCode,data))return;
         if(request==4&&resultCode==RESULT_OK&&data!=null){
             String scanned=data.getStringExtra("pairing");
-            if(scanned!=null&&scanned.length()<=240){code.setText(scanned);pair();}
+            if(scanned!=null&&scanned.length()<=240){code.setText("");beginPairing(scanned.trim(),true,null);}
         }
     }
     private void pair() {
-        if (busy || laptop != null) return;
-        final String entered = code.getText().toString().trim();
-        if (entered.isEmpty()) { state.setText("Enter the code shown in FRIDAY on Windows."); return; }
+        if(busy||laptop!=null)return;
+        String entered=code.getText().toString().trim();
         code.setText("");
-        busy = true;
-        final int match = ++session;
-        state.setText("Checking the laptop…");
+        beginPairing(entered,false,null);
+    }
+    private void loadRemembered() {
+        final android.content.Context owner=getApplicationContext();
+        io.execute(()->{
+            RememberedLaptop.Row[] rows=null;
+            try{rows=RememberedLaptop.list(owner);}catch(Exception ignored){}
+            final RememberedLaptop.Row[] result=rows;
+            runOnUiThread(()->{if(!closed){setRememberedRows(result);refresh();}});
+        });
+    }
+    private void setRememberedRows(RememberedLaptop.Row[] rows) {
+        rememberedUnavailable=rows==null;
+        rememberedRows=rows==null?new RememberedLaptop.Row[0]:rows;
+    }
+    private void connectRemembered(RememberedLaptop.Row target) {
+        if(busy||closed||target.id.equals(rememberedActiveId))return;
+        if(laptop!=null)disconnect();
+        beginPairing(null,false,target.id);
+    }
+    private void beginPairing(final String entered,final boolean scanned,final String rememberedId) {
+        if(busy||closed||laptop!=null)return;
+        final boolean saved=rememberedId!=null;
+        if(!saved&&(entered==null||entered.isEmpty())){
+            state.setText("Enter the code shown in FRIDAY on Windows.");return;
+        }
+        if(!saved&&!scanned&&entered.startsWith("FRIDAY-TRUST1:")){
+            state.setText("Scan the remembered laptop QR shown on Windows.");return;
+        }
+        busy=true;
+        final int match=++session;
+        final android.content.Context owner=getApplicationContext();
+        if(saved)rememberedStates.put(rememberedId,"Checking connection...");
+        state.setText(saved?"Checking the remembered laptop.":"Checking the laptop.");
         refresh();
-        io.execute(() -> {
-            String error = null;
-            Laptop candidate = null;
+        io.execute(()->{
+            String error=null, statusNote=null, activeId=rememberedId;
+            RememberedLaptop.Row[] rows=null;
+            Laptop candidate=null;
             try {
-                candidate = PairSix.clean(entered).length()==6 ?
-                    PairSix.pair(entered, check->runOnUiThread(()->{
-                        if(!closed&&match==session)
-                            state.setText("Verify "+check+". Compare it with Windows, then select Allow only if they match.");
-                    }), ()->closed||match!=session) : Laptop.resolveCode(entered);
-                Laptop.Result response = candidate.status();
-                if (!response.ok) error = response.message;
-            } catch (PairSix.PairError e) { error=e.getMessage();
-            } catch (IllegalArgumentException e) {
-                error = "Invalid code. Enter the laptop code again or scan its QR.";
-            } catch (Exception e) { error = explain(e); }
-            final String outcome = error;
-            final Laptop proposed = candidate;
-            runOnUiThread(() -> {
-                if (closed || match != session) return;
-                busy = false;
-                laptop = outcome == null ? proposed : null;
-                state.setText(outcome == null ? (proposed.isMesh()?"Connected | private internet link":"Connected | local network") : outcome);
-                if(outcome==null)showSection(1);
+                if(saved) {
+                    try{candidate=RememberedLaptop.connectTo(owner,rememberedId);}
+                    catch(Exception unavailable){error="Could not unlock the saved link. Forget it and pair again.";}
+                    if(candidate==null&&error==null)error="That laptop is no longer remembered.";
+                }else{
+                    candidate=PairSix.clean(entered).length()==6?
+                        PairSix.pair(entered,check->runOnUiThread(()->{
+                            if(!closed&&match==session)
+                                state.setText("Verify "+check+". Compare it with Windows, then select Allow only if they match.");
+                        }),()->closed||match!=session):Laptop.resolveCode(entered);
+                }
+                if(error==null&&candidate!=null){
+                    Laptop.Result response=candidate.status();
+                    if(!response.ok)
+                        error=saved?"Laptop refused the saved link. Check Windows or forget the link and pair again.":response.message;
+                    else if(!saved&&scanned&&candidate.isTrusted()&&!closed&&match==session){
+                        try{
+                            activeId=RememberedLaptop.save(owner,entered);
+                            rows=RememberedLaptop.list(owner);
+                        }catch(Exception storage){statusNote="Connected. Could not remember this laptop securely.";}
+                    }
+                }
+            }catch(PairSix.PairError e){error=e.getMessage();}
+            catch(IllegalArgumentException e){error="Invalid code. Enter the laptop code again or scan its QR.";}
+            catch(Exception e){error=saved?"Remembered laptop not reachable. Check FRIDAY and the private connection, then tap the laptop again.":explain(e);}
+            final String outcome=error, note=statusNote, deviceId=activeId;
+            final Laptop proposed=candidate;
+            final RememberedLaptop.Row[] updated=rows;
+            runOnUiThread(()->{
+                if(closed||match!=session)return;
+                busy=false;
+                laptop=outcome==null?proposed:null;
+                rememberedActiveId=laptop!=null?deviceId:null;
+                if(updated!=null)setRememberedRows(updated);
+                if(saved)rememberedStates.put(rememberedId,laptop==null?"Not reachable":"Connected");
+                state.setText(laptop==null?outcome:note!=null?note:
+                    laptop.isTrusted()?"Connected | remembered laptop":
+                    laptop.isMesh()?"Connected | private internet link":"Connected | local network");
+                if(laptop!=null&&!saved)showSection(1);
                 refresh();
             });
         });
     }
-
+    private void forgetRemembered(String id) {
+        if(closed||busy)return;
+        if(laptop!=null&&laptop.isTrusted()&&(id==null||id.equals(rememberedActiveId)))disconnect();
+        final int match=++session;
+        final android.content.Context owner=getApplicationContext();
+        busy=true;
+        refresh();
+        io.execute(()->{
+            RememberedLaptop.Row[] rows=null;
+            boolean removed=false;
+            try{RememberedLaptop.forget(owner,id);rows=RememberedLaptop.list(owner);removed=true;}catch(Exception ignored){}
+            final RememberedLaptop.Row[] update=rows;
+            final boolean ok=removed;
+            runOnUiThread(()->{
+                if(closed||match!=session)return;
+                busy=false;
+                if(ok){setRememberedRows(update);if(id==null)rememberedStates.clear();else rememberedStates.remove(id);}
+                state.setText(ok?"Remembered laptop removed from this phone.":"Could not remove the saved link. Try Forget again.");
+                refresh();
+            });
+        });
+    }
+    private void renderRemembered() {
+        rememberedCard.setVisibility(rememberedRows.length==0&&!rememberedUnavailable?View.GONE:View.VISIBLE);
+        rememberedList.removeAllViews();
+        if(rememberedUnavailable){
+            add(rememberedList,label("Android could not unlock the saved laptop list.",14,SOFT),8);
+            Button reset=button("Remove saved links",false,v->forgetRemembered(null));
+            reset.setEnabled(!busy);add(rememberedList,reset,7);
+            return;
+        }
+        for(RememberedLaptop.Row item:rememberedRows){
+            boolean connected=item.id.equals(rememberedActiveId);
+            String last=connected?"Connected":rememberedStates.getOrDefault(item.id,"Saved");
+            LinearLayout actions=row(rememberedList,8);
+            Button connect=button(item.label+" | "+last,true,v->connectRemembered(item));
+            connect.setContentDescription(item.label+", "+last+(connected?"":", tap to connect"));
+            connect.setEnabled(!busy&&!connected);
+            actions.addView(connect,new LinearLayout.LayoutParams(0,-2,1f));
+            Button forget=button("Forget",false,v->forgetRemembered(item.id));
+            forget.setContentDescription("Forget "+item.label+" on this phone");
+            forget.setEnabled(!busy);
+            LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-2,-2);
+            fp.leftMargin=dp(7);actions.addView(forget,fp);
+        }
+    }
     private final PhoneFolder phoneFolder=new PhoneFolder();
     private Laptop previewTarget;
     private String previewNonce;
@@ -432,6 +538,8 @@ public final class MainActivity extends Activity {
         clearPhoneTools();
         closeDesktop(); closeChat(); closeFiles();
         ++session;
+        if(rememberedActiveId!=null)rememberedStates.put(rememberedActiveId,"Saved");
+        rememberedActiveId=null;
         laptop = null;
         busy = false;
         code.setText("");
@@ -631,7 +739,9 @@ public final class MainActivity extends Activity {
         chat.setEnabled(!busy); chat.setAlpha(chat.isEnabled()?1f:.45f);
         scan.setEnabled(!busy && laptop == null); scan.setVisibility(laptop==null?View.VISIBLE:View.GONE);
         boolean paired = laptop != null;
-        homeState.setText(paired ? (laptop.isMesh()?"Paired via private internet link":"Paired via local network") : "Not paired");
+        boolean knownLaptop=rememberedRows.length>0;
+        renderRemembered();
+        homeState.setText(paired ? (laptop.isMesh()?"Paired via private internet link":"Paired via local network") : (knownLaptop?"Remembered laptop available. Tap Manage connection.":"Not paired"));
         remoteState.setText(paired ? (laptop.isMesh()?"Paired via private internet link":"Paired via local network") : "Waiting for laptop");
         deviceTitle.setText(paired?"Connected devices":"Connect your devices");
         pairEntry.setVisibility(paired?View.GONE:View.VISIBLE);

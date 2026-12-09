@@ -56,13 +56,17 @@ function validateMesh(status, adapters, host, peer, requireOnline = true) {
   return { hostId: self.ID, peerId: phone.ID, owner: self.UserID };
 }
 
-async function openMesh(host, peer, { status = readStatus, interfaces = os.networkInterfaces } = {}) {
-  const identity = validateMesh(await status(), interfaces(), host, peer);
+async function openMesh(host, peer, { status = readStatus, interfaces = os.networkInterfaces, requireOnline=true } = {}) {
+  const initial=await status();
+  const identity=validateMesh(initial,interfaces(),host,peer,requireOnline);
+  const initiallyOnline=Object.values(initial.Peer||{}).some(node=>node?.ID===identity.peerId&&node?.Online===true);
   // The listen address fixes the local adapter. The exact peer address and device
   // identity are verified separately from FRIDAY’s own pinned TLS bearer session.
   let active = true;
   let checkedUntil = Date.now() + 15000;
   return {
+    identity:Object.freeze({host,peer,...identity}),
+    initiallyOnline,
     permits(address) { return active && Date.now() <= checkedUntil && address === peer; },
     async refresh() {
       if (!active) return false;

@@ -79,3 +79,16 @@ test('private mesh HTTPS entry point obeys the caller peer gate before token and
   assert.equal(await request('/v1/pair6/query', true), 404);
   assert.equal(await request('/v1/pair/'+'a'.repeat(64), true), 404);
 });
+
+test('offline selected device can reopen only with the remembered-mode policy',async()=>{
+  const {state,adapters}=fixture();
+  state.Peer.phone.Online=false;
+  const input={status:async()=>state,interfaces:()=>adapters};
+  await assert.rejects(()=>openMesh(HOST,PHONE,input),/online/);
+  const policy=await openMesh(HOST,PHONE,{...input,requireOnline:false});
+  assert.equal(policy.initiallyOnline,false);
+  assert.equal(policy.identity.peerId,'android');
+  state.Peer.phone.Online=true;
+  assert.equal(await policy.refresh(),true);
+  assert.equal(policy.permits(PHONE),true);
+});

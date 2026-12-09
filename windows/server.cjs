@@ -17,6 +17,7 @@ const {createPhonePreview}=require('./phone-preview.cjs');
 const {makePhoneFolder}=require('./phone-folder.cjs');
 const {createFiles}=require('./files.cjs');
 const {openMesh}=require('./private-mesh.cjs');
+const {openVault}=require('./trusted-vault.cjs');
 const PORT = 8765;
 const APP = 'Jarvis Link';
 const MAX_BODY = 1024;
@@ -60,9 +61,9 @@ function interfaces() {
 
 function exec(file, args, timeout = 12000) {
   return new Promise((resolve, reject) => execFile(file, args,
-    { windowsHide: true, timeout, maxBuffer: 65536 }, (error) => {
+    { windowsHide: true, timeout, maxBuffer: 65536 }, (error, stdout) => {
       if (error) reject(error);
-      else resolve();
+      else resolve(stdout);
     }));
 }
 
@@ -75,28 +76,20 @@ function gitOpenSslPath() {
     (() => { throw new Error('Git for Windows (with bundled OpenSSL) is required.'); })();
 }
 
-async function localCertificate(host) {
-  const openssl = gitOpenSslPath();
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'JarvisLink-'));
-  const keyfile = path.join(temp, 'key.pem');
-  const certfile = path.join(temp, 'cert.pem');
-  try {
-    await exec(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
-      '-days', '1', '-subj', '/CN=Jarvis Link',
-      '-addext', 'subjectAltName=IP:' + host,
-      '-addext', 'basicConstraints=critical,CA:FALSE',
-      '-addext', 'extendedKeyUsage=serverAuth',
-      '-keyout', keyfile, '-out', certfile]);
-    const key = fs.readFileSync(keyfile);
-    const cert = fs.readFileSync(certfile);
-    const fingerprint = new X509Certificate(cert).fingerprint256.replaceAll(':', '').toLowerCase();
-    return { key, cert, fingerprint };
-  } finally {
-    for (const file of [keyfile, certfile]) {
-      try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    }
-    fs.rmdirSync(temp);
-  }
+async function localCertificate(host,{durable=false}={}) {
+  if(!net.isIPv4(host))throw new Error('A valid IPv4 host is required.');
+  // Both outputs go to a private pipe. No plaintext PEM files are created.
+  const pem=await exec(gitOpenSslPath(),[
+    'req','-x509','-newkey','rsa:2048','-nodes','-sha256',
+    '-days',durable?'365':'1','-subj','/CN=Jarvis Link',
+    '-addext','subjectAltName=IP:'+host,
+    '-addext','basicConstraints=critical,CA:FALSE',
+    '-addext','extendedKeyUsage=serverAuth','-keyout','-','-out','-']);
+  const key=pem.match(/-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/)?.[0];
+  const cert=pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/)?.[0];
+  if(!key||!cert)throw new Error('OpenSSL could not generate a FRIDAY certificate.');
+  const fingerprint=new X509Certificate(cert).fingerprint256.replaceAll(':','').toLowerCase();
+  return {key:Buffer.from(key),cert:Buffer.from(cert),fingerprint};
 }
 
 function launch(file, args) {
@@ -157,7 +150,7 @@ function reply(res, status, ok, message) {
   res.end(payload);
 }
 
-function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}, sessionPeer = null) {
+function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}, sessionPeer = null, onAuthenticatedStatus = null) {
   let busy = false;
   const server = https.createServer({
     key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2',
@@ -209,6 +202,10 @@ function serverFor(tls, token, execute = runAction, loopback = false, desktop = 
       return;
     }
     if (req.method === 'GET' && req.url === '/v1/status') {
+      if(onAuthenticatedStatus){
+        try{await onAuthenticatedStatus();}
+        catch{return reply(res,503,false,'Could not save trusted pairing on Windows. Check storage and try again.');}
+      }
       if (process.env.JARVIS_TRAY==='1') console.log('PAIRED');
       return reply(res,200,true,'Laptop connected.');
     }
@@ -292,6 +289,11 @@ async function selectHost() {
 async function main() {
   if (process.platform !== 'win32') throw new Error('Start Jarvis Link on Windows.');
   const args=process.argv.slice(2);
+  if(args.length===1&&args[0]==='--forget-remembered'){
+    try{await openVault().forget();console.log('REMEMBERED FORGOTTEN');}
+    catch{console.error('MESH ERROR Could not remove the remembered FRIDAY device.');process.exitCode=1;}
+    return;
+  }
   const flags=new Set();
   while(args[0]==='--desktop'||args[0]==='--files'){
     const f=args.shift();if(flags.has(f))throw new Error('Duplicate permission flag.');
@@ -301,22 +303,44 @@ async function main() {
   const allowFiles=flags.has('--files');
 
   const tray=process.env.JARVIS_TRAY==='1';
+  const remember=args[0]==='--remember';
+  if(remember)args.shift();
   const meshRequested=args[0]==='--mesh-peer';
+  if(remember&&!meshRequested)throw new Error('Remembered pairing requires FRIDAY Remote mode.');
   if (meshRequested ? (!tray || args.length!==4 || args[2]!=='--host') :
       (args.length && (args.length !== 2 || args[0] !== '--host'))) {
     throw new Error('Usage: node server.cjs [--desktop] [--files] [--host <local IP>]. Configure Remote mode from the Windows dashboard.');
   }
   const host=(meshRequested?args[3]:args[1]) || await selectHost();
-  let mesh=null;
+  let mesh=null,vault=null,previous=null;
   if(meshRequested){
-    try{mesh=await openMesh(host,args[1]);}
-    catch(err){console.error('MESH ERROR '+err.message);process.exitCode=1;return;}
+    try{
+      mesh=await openMesh(host,args[1],{requireOnline:!remember});
+      if(remember){
+        vault=openVault();previous=await vault.read(mesh.identity);
+        if(!previous&&!mesh.initiallyOnline)throw new Error('The phone must be online for the first remembered pairing.');
+      }
+    }catch(err){console.error('MESH ERROR '+err.message);process.exitCode=1;return;}
   }else if(!allowedAddress(host)||!interfaces().some(entry=>entry.address===host)){
     throw new Error('Select a currently assigned private IPv4 address.');
   }
-  const tls=await localCertificate(host);
+  let tls;
+  try{tls=previous?.tls||await localCertificate(host,{durable:remember});}
+  catch(err){
+    if(mesh){console.error('MESH ERROR Could not generate the secure FRIDAY connection.');process.exitCode=1;return;}
+    throw err;
+  }
   const pairing=mesh?null:credentials(host,tls.fingerprint);
-  const token=mesh?randomBytes(32):pairing.token;
+  const token=mesh?(previous?.token||randomBytes(32)):pairing.token;
+  let enrollPromise=null;
+  const enroll=!vault||previous?null:()=>{
+    if(!enrollPromise){
+      enrollPromise=vault.write(mesh.identity,tls,Buffer.from(token))
+        .then(()=>console.log('REMEMBERED PAIRED'))
+        .catch(err=>{enrollPromise=null;throw err;});
+    }
+    return enrollPromise;
+  };
   const desktop=share?makeDesktop():null;
   const pairSix=tray&&!mesh?createShort(host,tls.fingerprint,token,line=>console.log(line)):null;
   const tick=pairSix?setInterval(()=>pairSix.expire(),1000):null;
@@ -331,7 +355,7 @@ async function main() {
   const preview=tray?createPhonePreview(emitPhoneData,()=>!process.stdout.writableNeedDrain):null;
   const folder=tray&&files?makePhoneFolder(emitPhoneData):null;
   const capabilityPeer=mesh?mesh.permits:peerInSubnet;
-  const server=serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,capabilityPeer,{preview,folder},mesh?mesh.permits:null);
+  const server=serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,capabilityPeer,{preview,folder},mesh?mesh.permits:null,enroll);
   if(share) console.log('DESKTOP SHARING ENABLED for this session. Only share the code with your own phone.');
   let stopped=false,meshRefresh=null;
   server.on('error', (e) => {
@@ -341,9 +365,12 @@ async function main() {
     stop(1);
   });
   server.listen(PORT, host, () => {
-    console.log('\n' + APP + ' is ready. Enter the pairing code in your Android app.');
-    console.log('Keep it private. It authorizes commands until this window is closed.\n');
-    const pairingCode=(mesh?'FRIDAY-MESH1:':'JARVIS1:')+host+':'+PORT+':'+tls.fingerprint+':'+token.toString('hex');
+    if(!previous){
+      console.log('\n'+APP+' is ready. Enter the pairing code in your Android app.');
+      console.log(remember?'Keep the pairing code private. Use it only to remember your own phone.':
+        'Keep it private. It authorizes commands until this window is closed.\n');
+    }
+    const pairingCode=previous?null:(remember?'FRIDAY-TRUST1:':mesh?'FRIDAY-MESH1:':'JARVIS1:')+host+':'+PORT+':'+tls.fingerprint+':'+token.toString('hex');
     if (process.env.JARVIS_TRAY==='1') {
       if(mesh){
         meshRefresh=setInterval(async()=>{
@@ -353,11 +380,11 @@ async function main() {
           }
         },10000);
         meshRefresh.unref();
-        console.log('MESH CODE '+pairingCode);
+        if(!previous)console.log('MESH CODE '+pairingCode);
       }else console.log('SHORT '+pairSix.code);
-      console.log('QR '+matrix(pairingCode).map(row=>row.map(v=>v?'1':'0').join('')).join('/'));
+      if(!previous)console.log('QR '+matrix(pairingCode).map(row=>row.map(v=>v?'1':'0').join('')).join('/'));
       console.log('MODE '+(share?'Desktop sharing is on':'Voice commands only'));
-      if(mesh)console.log('MESH READY');
+      if(mesh)console.log(previous?'MESH READY REMEMBERED':'MESH READY');
       return;
     }
     if (process.stdout.isTTY) {

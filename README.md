@@ -26,7 +26,11 @@ These features require a paired FRIDAY session. Phone folder sharing and transfe
 3. Scan the private QR in FRIDAY on Android. Internet sessions do not use the local six-character pairing code. Do not post a pairing QR or code online.
 4. To test, keep Windows on Wi-Fi, turn off Wi-Fi on Android, leave Tailscale on, and try a non-sensitive action and a test file over cellular. Keep Windows awake and FRIDAY running.
 
-This mode is built for a user-selected, same-account Android phone over Tailscale. FRIDAY binds to the verified adapter and preserves its TLS pin and per-session permissions. No public port forwarding and no shared/public device are supported. A new session requires a new QR. The LAN mode remains available without Tailscale.
+This mode is built for a user-selected, same-account Android phone over Tailscale. FRIDAY binds to the verified adapter and preserves its TLS pin and per-session permissions. No public port forwarding and no shared/public device are supported. The LAN mode remains available without Tailscale. A temporary link uses a fresh QR for each session.
+
+### Remember a device
+
+On the first private internet setup, select **Remember this phone after the first QR scan** and pair. On Android, open **Devices** and tap a saved laptop to connect over the same private Tailscale account. This does not add a separate Google login. Windows can host one selected phone at a time; Android can store multiple trusted laptops. **Keep FRIDAY available after Windows sign-in** is optional and reuses only the capabilities chosen for that trust. Windows must be awake, signed in and online. **Forget remembered phone** on Windows revokes the credential and removes startup; forgetting on Android removes only that phone's saved copy.
 
 ## Build from source on Windows
 

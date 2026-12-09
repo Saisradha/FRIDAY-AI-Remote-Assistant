@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 namespace JarvisLink
 {
-    internal sealed class ControlWindow : Form
+    internal sealed partial class ControlWindow : Form
     {
         private static readonly Color Ink = Color.FromArgb(12, 35, 54);
         private static readonly Color PanelColor = Color.FromArgb(250, 253, 255);
@@ -70,6 +70,7 @@ namespace JarvisLink
         }
 
         private static readonly Color Canvas=Color.FromArgb(240,247,252);
+        private static readonly Color Rail=Color.FromArgb(232,243,250);
         private sealed class RoundedCard:TableLayoutPanel
         {
             protected override void OnPaintBackground(PaintEventArgs e)
@@ -212,10 +213,10 @@ namespace JarvisLink
         {
             bool pick=appearance==Appearance.Dark||(appearance==Appearance.System&&WindowsDark());
             bool before=darkPalette;darkPalette=pick;
-            if(before!=pick){Recolor(this,before,pick);if(pairWindow!=null)Recolor(pairWindow,before,pick);}
+            if(before!=pick){Recolor(this,before,pick);if(pairWindow!=null)Recolor(pairWindow,before,pick);foreach(CachedPage page in pageCache.Values)if(page.View.Parent==null)Recolor(page.View,before,pick);}
             foreach(ToolStripMenuItem item in appearanceItems)item.Checked=(Appearance)item.Tag==appearance;
             ToolStripRenderer renderer=pick?new ToolStripProfessionalRenderer(new NightMenuColors()):new ToolStripProfessionalRenderer();
-            StyleMenu(trayMenu,renderer);RefreshPage();
+            StyleMenu(trayMenu,renderer);FinishNavigation();RefreshPage();
             TitleBar(this);TitleBar(pairWindow);
         }
         private void OnWindowsAppearanceChanged(object sender,UserPreferenceChangedEventArgs e)
@@ -500,8 +501,79 @@ namespace JarvisLink
             if(!SendLocal(target,"phonefolder on"))viewer.Close();
         }
 
+
+        private sealed class BufferedPanel:Panel
+        {
+            public BufferedPanel(){DoubleBuffered=true;ResizeRedraw=true;}
+        }
+        private sealed class BufferedTable:TableLayoutPanel
+        {
+            public BufferedTable(){DoubleBuffered=true;ResizeRedraw=true;}
+        }
+        private sealed class NavButton:Button
+        {
+            internal bool SelectedPage;
+            internal float Selection;
+            protected override void OnPaint(PaintEventArgs e){
+                base.OnPaint(e);
+                if(Selection<=0)return;
+                int inset=Math.Max(3,Height/5),bar=Math.Max(2,(int)Math.Round(e.Graphics.DpiX/48f));
+                using(var ink=new SolidBrush(Color.FromArgb((int)(Selection*255),Shade(Accent))))
+                    e.Graphics.FillRectangle(ink,0,inset,bar,Height-2*inset);
+            }
+        }
+        private sealed class CachedPage
+        {
+            public Panel View;
+            public Label Status;
+            public ListBox Transfers;
+            public Button Disconnect,SavedDevice,ForgetDevice;
+            public Point Scroll;
+        }
+        private readonly Dictionary<Page,CachedPage> pageCache=new Dictionary<Page,CachedPage>();
+        private readonly Stopwatch navigationClock=new Stopwatch();
+        private readonly System.Windows.Forms.Timer navigationTimer=new System.Windows.Forms.Timer();
+        [DllImport("user32.dll",SetLastError=true)]
+        [return:MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SystemParametersInfo(uint action,uint parameter,[MarshalAs(UnmanagedType.Bool)]out bool value,uint update);
+        private static bool AnimateNavigation()
+        {
+            if(!SystemInformation.IsMenuAnimationEnabled)return false;
+            bool enabled;
+            return SystemParametersInfo(0x1042,0,out enabled,0)&&enabled;
+        }
+        private void FinishNavigation()
+        {
+            navigationTimer.Stop();navigationClock.Reset();
+            foreach(NavButton button in pageButtons.Values){
+                button.Selection=button.SelectedPage?1f:0f;
+                button.Invalidate();
+            }
+        }
+        private void NavigationFrame()
+        {
+            float t=Math.Min(1f,navigationClock.ElapsedMilliseconds/140f);
+            if(t>=1f){FinishNavigation();return;}
+            float fade=1f-(1f-t)*(1f-t);
+            foreach(NavButton button in pageButtons.Values){
+                if(!button.SelectedPage)continue;
+                button.Selection=fade;button.Invalidate();
+            }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing){
+                rememberedRetry.Dispose();navigationTimer.Dispose();
+                foreach(CachedPage cached in pageCache.Values)
+                    if(cached.View.Parent==null)cached.View.Dispose();
+                pageCache.Clear();
+            }
+            base.Dispose(disposing);
+        }
+
+
         private enum Page { Dashboard, Control, Files, Transfers, Devices, Settings, ScreenShare }
-        private readonly Dictionary<Page,Button> pageButtons=new Dictionary<Page,Button>();
+        private readonly Dictionary<Page,NavButton> pageButtons=new Dictionary<Page,NavButton>();
         private Panel pageHost, detail;
         private TableLayoutPanel dashboard;
         private Page activePage;
@@ -527,11 +599,24 @@ namespace JarvisLink
                 }
             }
             if(detailDisconnect!=null)detailDisconnect.Enabled=session!=null;
-            if(detailTransfers!=null){
+            CachedPage devicesPage;
+            if(activePage==Page.Devices&&pageCache.TryGetValue(Page.Devices,out devicesPage)){
+                bool remembered=RememberedProfile.Read()!=null;
+                if(devicesPage.SavedDevice!=null)devicesPage.SavedDevice.Enabled=remembered&&!forgettingRemembered;
+                if(devicesPage.ForgetDevice!=null)devicesPage.ForgetDevice.Enabled=!forgettingRemembered;
+            }
+            if(detailTransfers!=null&&!SameTransfers(detailTransfers)){
                 detailTransfers.BeginUpdate();detailTransfers.Items.Clear();
                 foreach(var entry in transferList.Items)detailTransfers.Items.Add(entry);
                 detailTransfers.EndUpdate();
             }
+        }
+        private bool SameTransfers(ListBox target)
+        {
+            if(target.Items.Count!=transferList.Items.Count)return false;
+            for(int i=0;i<target.Items.Count;i++)
+                if(!Object.Equals(target.Items[i],transferList.Items[i]))return false;
+            return true;
         }
         private static Button PageAction(TableLayoutPanel parent,int column,string label,Action action,bool primary=false)
         {
@@ -547,25 +632,57 @@ namespace JarvisLink
                 MessageBox.Show(this,"Windows File Explorer could not be opened.","FRIDAY",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
         }
+
         private void OpenPage(Page page)
         {
+            if(activePage==page){RefreshPage();return;}
+            FinishNavigation();
+            if(detail!=null){
+                var old=pageCache[activePage];
+                old.Scroll=new Point(-pageHost.AutoScrollPosition.X,-pageHost.AutoScrollPosition.Y);
+            }
             activePage=page;detailStatus=null;detailTransfers=null;detailDisconnect=null;
+            bool animate=Visible&&AnimateNavigation();
             foreach(var entry in pageButtons){
                 bool selected=entry.Key==page||(entry.Key==Page.Control&&page==Page.ScreenShare);
-                entry.Value.BackColor=Shade(selected?Pale:Color.FromArgb(232,243,250));
+                entry.Value.SelectedPage=selected;
+                entry.Value.Selection=selected&&!animate?1f:0f;
+                entry.Value.BackColor=Shade(selected?Pale:Rail);
                 entry.Value.ForeColor=Shade(selected?Accent:Ink);
                 entry.Value.AccessibleDescription=selected?"Current page":"";
+                entry.Value.Invalidate();
             }
-            if(detail!=null){pageHost.Controls.Remove(detail);detail.Dispose();detail=null;}
-            pageHost.AutoScrollPosition=Point.Empty;dashboard.Visible=page==Page.Dashboard;
-            if(page==Page.Dashboard)return;
-            var region=new Panel{Dock=DockStyle.Fill,Padding=new Padding(20,17,17,15),BackColor=Canvas,Name="Page"+page};
-            detail=region;
-            var layout=Stack(new TableLayoutPanel(),124,0);layout.BackColor=Canvas;region.Controls.Add(layout);
+            pageHost.SuspendLayout();
+            try{
+                if(detail!=null){pageHost.Controls.Remove(detail);detail=null;}
+                pageHost.AutoScrollPosition=Point.Empty;dashboard.Visible=page==Page.Dashboard;
+                if(page!=Page.Dashboard){
+                    CachedPage cached;
+                    if(!pageCache.TryGetValue(page,out cached)){
+                        cached=CreatePage(page);
+                        pageCache.Add(page,cached);
+                    }
+                    detail=cached.View;detailStatus=cached.Status;detailTransfers=cached.Transfers;detailDisconnect=cached.Disconnect;
+                    pageHost.Controls.Add(detail);detail.BringToFront();
+                }
+            }finally{pageHost.ResumeLayout(true);}
+            if(detail!=null)pageHost.AutoScrollPosition=pageCache[page].Scroll;
+            if(animate){navigationClock.Restart();navigationTimer.Start();}
+            RefreshPage();
+        }
+
+        private CachedPage CreatePage(Page page)
+        {
+            var region=new BufferedPanel{Dock=DockStyle.Fill,Padding=new Padding(22,18,20,16),BackColor=Canvas,Name="Page"+page};
+            var cached=new CachedPage{View=region};
+            var layout=page==Page.Transfers?Stack(new BufferedTable(),130,0):
+                Stack(new BufferedTable(),130,page==Page.Settings?225:184,0);
+            layout.BackColor=Canvas;region.Controls.Add(layout);
+
             var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
             var heading=Stack(new TableLayoutPanel(),24,43,0);heading.BackColor=Color.Transparent;
-            var tile=Card(34,34,60,44,0);tile.Margin=new Padding(0);
-            var actions=page==Page.Files||page==Page.ScreenShare?Horizontal(-34,-33,-33):Horizontal(-50,-50);actions.BackColor=Color.Transparent;tile.Controls.Add(actions,0,3);
+            var tile=Card(30,29,51,43,0);tile.Margin=new Padding(0);
+            var actions=page==Page.Files||page==Page.ScreenShare||page==Page.Devices?Horizontal(-34,-33,-33):Horizontal(-50,-50);actions.BackColor=Color.Transparent;tile.Controls.Add(actions,0,3);
             string title, subtitle, topic, description;
             switch(page){
                 case Page.Control:
@@ -590,13 +707,18 @@ namespace JarvisLink
                     topic="Recent transfers";description="Choose Send to phone, then save the offer from Incoming from laptop on Android. Completed transfers appear here.";
                     PageAction(actions,0,"Go to File Explorer",()=>OpenPage(Page.Files));
                     PageAction(actions,1,"Send to phone",OfferFile,true);
-                    detailTransfers=new ListBox{Dock=DockStyle.Fill,ForeColor=Ink,BackColor=PanelColor,BorderStyle=BorderStyle.None,AccessibleName="Completed transfers"};
-                    tile.Controls.Add(detailTransfers,0,4);break;
+                    cached.Transfers=new ListBox{Dock=DockStyle.Fill,ForeColor=Ink,BackColor=PanelColor,BorderStyle=BorderStyle.None,AccessibleName="Completed transfers"};
+                    tile.Controls.Add(cached.Transfers,0,4);break;
                 case Page.Devices:
                     title="Connected Devices";subtitle="Check your Windows laptop and Android phone.";
-                    topic="This laptop and phone";description="Pair locally or start a private internet link. Stop the connection to invalidate the pairing code and remove access.";
+                    topic="This laptop and phone";description="Pair a new phone once, then select the saved phone to open its link. Use Forget to revoke the saved device.";
                     PageAction(actions,0,"Pair or manage connection",()=>ShowPairing(""),true);
-                    detailDisconnect=PageAction(actions,1,"Stop connection",()=>StopSession("Connection stopped. The old pairing code is invalid."));
+                    cached.SavedDevice=PageAction(actions,1,"Saved Android phone",ConnectRemembered);
+                    cached.Disconnect=PageAction(actions,2,"Stop connection",()=>StopOnRequest("Connection stopped."));
+                    var savedActions=Horizontal(-50,-50);savedActions.BackColor=Color.Transparent;
+                    cached.ForgetDevice=PageAction(savedActions,0,"Forget remembered phone",ForgetRemembered);
+                    var savedRow=Stack(new BufferedTable(),43,0);savedRow.BackColor=Color.Transparent;
+                    savedRow.Controls.Add(savedActions,0,0);tile.Controls.Add(savedRow,0,4);
                     break;
                 default:
                     title="Settings";subtitle="Manage FRIDAY's appearance and connection settings.";
@@ -609,14 +731,14 @@ namespace JarvisLink
                     var connection=Horizontal(-50,-50);connection.BackColor=Color.Transparent;extra.Controls.Add(connection,0,0);
                     PageAction(connection,0,"Connection settings",()=>ShowPairing(""),true);tile.Controls.Add(extra,0,4);break;
             }
-            heading.Controls.Add(Caption("FRIDAY",9,Accent,true),0,0);
+            heading.Controls.Add(Caption("FRIDAY  /  WORKSPACE",8,Accent,true),0,0);
             var titleLabel=Caption(title,26,Ink,true);titleLabel.Name="PageTitle";heading.Controls.Add(titleLabel,0,1);
             heading.Controls.Add(Caption(subtitle,10,Muted),0,2);hero.Controls.Add(heading);layout.Controls.Add(hero,0,0);
             tile.Controls.Add(Caption(topic,17,Ink,true),0,0);
-            detailStatus=Caption("",11,Accent,true);tile.Controls.Add(detailStatus,0,1);
+            cached.Status=Caption("",10,Accent,true);tile.Controls.Add(cached.Status,0,1);
             tile.Controls.Add(Caption(description,10,Muted),0,2);layout.Controls.Add(tile,0,1);
             if(darkPalette)Recolor(region,false,true);
-            pageHost.Controls.Add(region);region.BringToFront();RefreshPage();
+            return cached;
         }
 
         private void ShowPairing(string purpose)
@@ -665,31 +787,32 @@ namespace JarvisLink
             start.Text="Start local";stop.Text="Stop connection";internet.Text="Connect over internet";
             StyleButton(start,true);StyleButton(stop,false);StyleButton(internet,false);
             internet.Click+=delegate{OpenInternetSetup();};
-            start.Click+=delegate{StartSession();};stop.Click+=delegate{StopSession("Connection stopped. The old pairing code is invalid.");};
+            start.Click+=delegate{StartSession();};stop.Click+=delegate{StopOnRequest("Connection stopped.");};
             actions.Controls.Add(start,0,0);actions.Controls.Add(internet,1,0);actions.Controls.Add(stop,2,0);connection.Controls.Add(actions,0,7);
         }
-        public ControlWindow()
+        public ControlWindow(bool startHidden=false)
         {
+            darkPalette=false; // A new window starts from the light source palette.
             Text="FRIDAY - AI Remote assistant";Icon=FridayIcon;StartPosition=FormStartPosition.CenterScreen;
-            BackColor=Canvas;ForeColor=Ink;Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;
+            DoubleBuffered=true;BackColor=Canvas;ForeColor=Ink;Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;navigationTimer.Interval=15;navigationTimer.Tick+=delegate{NavigationFrame();};
             ClientSize=new Size(1220,733);MinimumSize=new Size(977,691);
             BuildPairing();
             var shell=Horizontal(194,-100);Controls.Add(shell);
-            var rail=Stack(new TableLayoutPanel(),85,49,49,49,49,49,49,0,69);rail.Padding=new Padding(13,11,13,11);
-            rail.BackColor=Color.FromArgb(232,243,250);shell.Controls.Add(rail,0,0);
+            var rail=Stack(new BufferedTable(),85,44,44,44,44,44,44,0,69);rail.Padding=new Padding(13,11,13,11);
+            rail.BackColor=Rail;shell.Controls.Add(rail,0,0);
             var brand=Horizontal(53,-100);brand.Controls.Add(new Glyph("logo"),0,0);
             var word=Stack(new TableLayoutPanel(),40,26,0);word.BackColor=Color.Transparent;word.Padding=new Padding(7,10,0,0);
             word.Controls.Add(Caption("FRIDAY",16.5f,Ink,true),0,0);word.Controls.Add(Caption("COMMAND CENTER",7.5f,Muted,true),0,1);
             brand.Controls.Add(word,1,0);rail.Controls.Add(brand,0,0);
-            var scroller=new Panel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
-            var main=Stack(new TableLayoutPanel(),174,119,40,102,0);main.Padding=new Padding(20,17,17,15);
-            main.MinimumSize=new Size(740,625);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
+            var scroller=new BufferedPanel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
+            var main=Stack(new BufferedTable(),154,108,39,94,179,0);main.Padding=new Padding(22,18,20,16);
+            main.MinimumSize=new Size(740,597);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
             var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
-            var heroGrid=Horizontal(-50,148,-50);heroGrid.BackColor=Color.Transparent;var heroCopy=Stack(new TableLayoutPanel(),27,50,43,0);heroCopy.BackColor=Color.Transparent;
+            var heroGrid=Horizontal(-50,130,-50);heroGrid.BackColor=Color.Transparent;var heroCopy=Stack(new BufferedTable(),23,43,35,0);heroCopy.BackColor=Color.Transparent;
             heroCopy.Controls.Add(Caption("FRIDAY  /  COMMAND CENTER",9,Accent,true),0,0);
-            heroCopy.Controls.Add(Caption("Command Center",24,Ink,true),0,1);
+            heroCopy.Controls.Add(Caption("Command Center",23,Ink,true),0,1);
             heroCopy.Controls.Add(Caption("Pair your devices, manage access, and track transfers.",10,Muted),0,2);
-            heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);var pairCol=Stack(new TableLayoutPanel(),43,40,0);pairCol.BackColor=Color.Transparent;
+            heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);var pairCol=Stack(new BufferedTable(),35,38,0);pairCol.BackColor=Color.Transparent;
             var pair=new Button{Text="+  Pair device"};StyleButton(pair,true);pair.Click+=delegate{ShowPairing("");};
             pairCol.Controls.Add(pair,0,1);var pairLane=Horizontal(-100,148);pairLane.BackColor=Color.Transparent;pairLane.Controls.Add(pairCol,1,0);heroGrid.Controls.Add(pairLane,2,0);hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
             var devices=Horizontal(-50,52,-50);devices.Margin=new Padding(0,1,0,4);
@@ -719,8 +842,8 @@ namespace JarvisLink
             var bottom=Stack(new TableLayoutPanel(),38,0);bottom.BackColor=Color.Transparent;bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,3);
             lower.Controls.Add(state,2,0);main.Controls.Add(lower,0,4);
             Action<string,int,Page> nav=(name,row,page)=>{
-                var n=new Button{Text=name,Name="Nav"+page,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(12,0,0,0)};
-                StyleButton(n,false);n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;
+                var n=new NavButton{Text=name,Name="Nav"+page,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(13,0,0,0),SelectedPage=row==1,Selection=row==1?1f:0f};
+                StyleButton(n,false);n.FlatAppearance.BorderSize=0;n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;n.AccessibleDescription=row==1?"Current page":"";
                 n.Click+=delegate{OpenPage(page);};pageButtons.Add(page,n);rail.Controls.Add(n,0,row);
             };
             nav("Dashboard",1,Page.Dashboard);
@@ -732,7 +855,7 @@ namespace JarvisLink
             status.TextChanged+=delegate{RefreshPage();};
             var footer=Caption("LOCAL LINK"+Environment.NewLine+"Device access requires approval",9,Muted,true);rail.Controls.Add(footer,0,8);
             var trayShow=new ToolStripMenuItem("Open FRIDAY");trayShow.Click+=delegate{ShowWindow();};
-            trayStop.Click+=delegate{StopSession("Connection stopped from the tray.");};
+            trayStop.Click+=delegate{StopOnRequest("Connection stopped from the tray.");};
             var trayQuit=new ToolStripMenuItem("Quit FRIDAY");trayQuit.Click+=delegate{exiting=true;Close();};
             var trayAppearance=new ToolStripMenuItem("Appearance");AddAppearanceChoices(trayAppearance.DropDownItems);
             trayMenu.Items.AddRange(new ToolStripItem[]{trayShow,trayStop,trayAppearance,new ToolStripSeparator(),trayQuit});
@@ -744,6 +867,7 @@ namespace JarvisLink
             ReadAppearance();ApplyAppearance();
             darkHandle=delegate{TitleBar(this);};HandleCreated+=darkHandle;
             SystemEvents.UserPreferenceChanged+=OnWindowsAppearanceChanged;
+            InitRememberedHost(startHidden);
         }
 
         private static readonly Color[,] ThemeColors=new Color[,]{
@@ -755,7 +879,7 @@ namespace JarvisLink
             {Accent,Color.FromArgb(105,225,244)},
             {Pale,Color.FromArgb(15,53,73)},
             {Edge,Color.FromArgb(31,72,96)},
-            {Color.FromArgb(232,243,250),Color.FromArgb(7,22,39)},
+            {Rail,Color.FromArgb(7,22,39)},
             {Color.FromArgb(28,124,84),Color.FromArgb(124,226,180)}
         };
 
@@ -816,9 +940,10 @@ namespace JarvisLink
         private void OpenInternetSetup()
         {
             if(session!=null)return;
-            using(var setup=new PrivateInternetDialog{Icon=Icon}){
+            using(var setup=new PrivateInternetDialog(RememberedProfile.Read()){Icon=Icon}){
                 if(setup.ShowDialog(pairWindow)==DialogResult.OK)
-                    StartConnection(setup.HostAddress,setup.PhoneAddress);
+                    StartConnection(setup.HostAddress,setup.PhoneAddress,setup.Remember?
+                        new RememberedProfile(setup.HostAddress,setup.PhoneAddress,desktop.Checked,filesAccess.Checked,setup.StartAtSignIn):null);
             }
         }
         private void StartSession()
@@ -826,9 +951,9 @@ namespace JarvisLink
             var local=networks.SelectedItem as NetworkChoice;
             if(local!=null)StartConnection(local.Address,null);
         }
-        private void StartConnection(string address,string meshPeer)
+        private void StartConnection(string address,string meshPeer,RememberedProfile remember=null)
         {
-            if(session!=null)return;bool useMesh=meshPeer!=null;
+            if(session!=null||forgettingRemembered)return;bool useMesh=meshPeer!=null;
             string node=NodePath(), server=Path.Combine(home,"server.cjs");
             IPAddress parsed;
             if(useMesh){
@@ -840,7 +965,7 @@ namespace JarvisLink
             }
             bool share=desktop.Checked, allowFiles=filesAccess.Checked;
             var p=new Process();
-            p.StartInfo=new ProcessStartInfo(node,"server.cjs "+(share?"--desktop ":"")+(allowFiles?"--files ":"")+(useMesh?"--mesh-peer "+meshPeer+" ":"")+"--host "+address){
+            p.StartInfo=new ProcessStartInfo(node,"server.cjs "+(share?"--desktop ":"")+(allowFiles?"--files ":"")+(remember!=null?"--remember ":"")+(useMesh?"--mesh-peer "+meshPeer+" ":"")+"--host "+address){
                 WorkingDirectory=home, UseShellExecute=false, CreateNoWindow=true, WindowStyle=ProcessWindowStyle.Hidden,
                 RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true
             };
@@ -875,7 +1000,7 @@ namespace JarvisLink
                 if(status.Text.StartsWith("Another FRIDAY",StringComparison.Ordinal)) StopSession(status.Text);
                 else StopSession(meshFailure??(receivedQr?"Connection ended. Start a new session to pair.":(useMesh?"Could not start the private link. Check that both devices are signed into the same Tailscale account.":"Couldn't start. Close any old FRIDAY window and check your network.")));
             });
-            session=p;sessionMesh=useMesh;meshFailure=null;
+            session=p;sessionMesh=useMesh;meshFailure=null;activeRemembered=remember;
             status.Text=useMesh?"Checking your private internet link...":"Starting a private local connection..."; laptopState.Text="Starting local session"; phoneState.Text="Waiting to pair";
             SetActive(true);
             try {
@@ -916,6 +1041,18 @@ namespace JarvisLink
                     if(transferList.Items.Count>30)transferList.Items.RemoveAt(30);
                     transferState.Text="Shown for this session: "+transferList.Items.Count;RefreshPage();
                 }
+                return;
+            }
+            if(line=="REMEMBERED PAIRED"){
+                RememberPairingAccepted();return;
+            }
+            if(sessionMesh&&line=="MESH READY REMEMBERED"){
+                deadline.Stop();ReplaceQr(null);
+                shortCode.Text="Remembered";
+                status.Text="Private link ready. Select this laptop in Android Devices.";
+                laptopState.Text="Private link ready";phoneState.Text="Remembered phone, waiting";
+                tray.Text="FRIDAY (remembered host)";
+                RememberPairingAccepted();
                 return;
             }
             if(sessionMesh&&line=="MESH READY"){
@@ -1003,14 +1140,14 @@ namespace JarvisLink
         }
         private void SetActive(bool active)
         {
-            start.Enabled=!active&&networks.SelectedIndex>=0;
-            stop.Enabled=active; trayStop.Enabled=active;internet.Enabled=!active;
+            start.Enabled=!active&&!forgettingRemembered&&networks.SelectedIndex>=0;
+            stop.Enabled=active; trayStop.Enabled=active;internet.Enabled=!active&&!forgettingRemembered;
             networks.Enabled=!active; desktop.Enabled=!active; filesAccess.Enabled=!active; refresh.Enabled=!active;
         }
         private void StopSession(string message)
         {
             deadline.Stop();
-            Process p=session;session=null;sessionMesh=false;meshFailure=null;
+            Process p=session;session=null;sessionMesh=false;meshFailure=null;activeRemembered=null;
             outboxNotice="";
             if(phonePreview!=null)phonePreview.Close();
             if(phoneFolder!=null)phoneFolder.Close();
@@ -1034,19 +1171,20 @@ namespace JarvisLink
         {
             if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true; Hide(); return;}
             SystemEvents.UserPreferenceChanged-=OnWindowsAppearanceChanged; HandleCreated-=darkHandle;
-            StopSession("Connection stopped."); if(pairWindow!=null)pairWindow.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
+            rememberedRetry.Stop();FinishNavigation();StopSession("Connection stopped."); if(pairWindow!=null)pairWindow.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
         }
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             bool owner;
             using(var singleton=new Mutex(true,@"Local\JarvisLinkTray",out owner))
             {
-                if(!owner){MessageBox.Show("FRIDAY is already open. Find it in the system tray.","FRIDAY");return;}
+                bool startHidden=Array.IndexOf(args,"--background")>=0;
+                if(!owner){if(!startHidden)MessageBox.Show("FRIDAY is already open. Find it in the system tray.","FRIDAY");return;}
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new ControlWindow());
+                Application.Run(new ControlWindow(startHidden));
             }
         }
     }
