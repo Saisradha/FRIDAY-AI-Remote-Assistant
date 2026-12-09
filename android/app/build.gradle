@@ -6,8 +6,8 @@ android {
         applicationId 'com.jarvislink.mobile'
         minSdk 31
         targetSdk 35
-        versionCode 9
-        versionName '0.9'
+        versionCode 10
+        versionName '0.10'
     }
     packagingOptions { jniLibs { useLegacyPackaging = true; excludes += ['lib/armeabi/**','lib/mips/**','lib/mips64/**'] } }
     compileOptions {

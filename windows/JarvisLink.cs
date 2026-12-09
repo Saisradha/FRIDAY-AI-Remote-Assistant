@@ -255,12 +255,19 @@ namespace JarvisLink
                 }
             }
         }
+        private static readonly Icon FridayIcon = new Icon(typeof(Glyph).Assembly.GetManifestResourceStream("Friday.ico"),48,48);
+
         private sealed class Glyph:Control
         {
             private readonly string type;
             public Glyph(string name){type=name;Dock=DockStyle.Fill;Margin=new Padding(0);SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
             protected override void OnPaint(PaintEventArgs e){
                 Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                if(type=="logo"){
+                    int size=Math.Min(Width,Height)*3/4;
+                    if(size>0)g.DrawIcon(FridayIcon,new Rectangle((Width-size)/2,(Height-size)/2,size,size));
+                    return;
+                }
                 float k=Math.Min(Width/144f,Height/106f);if(k<=0)return;
                 g.TranslateTransform((Width-144*k)/2f,(Height-106*k)/2f);g.ScaleTransform(k,k);
                 if(type=="laptop"||type=="phone"){
@@ -287,11 +294,10 @@ namespace JarvisLink
                     return;
                 }
                 using(var bg=Curve(new Rectangle(21,2,102,102),27))
-                using(var brush=new LinearGradientBrush(new Rectangle(21,2,102,102),type=="logo"?Color.FromArgb(108,74,245):(darkPalette?Color.FromArgb(56,48,77):Color.FromArgb(237,231,255)),type=="logo"?Color.FromArgb(66,40,207):(darkPalette?Color.FromArgb(43,39,61):Color.FromArgb(221,214,253)),40f))
-                using(var pen=new Pen(type=="logo"?Color.White:Shade(Accent),6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                using(var brush=new LinearGradientBrush(new Rectangle(21,2,102,102),darkPalette?Color.FromArgb(56,48,77):Color.FromArgb(237,231,255),darkPalette?Color.FromArgb(43,39,61):Color.FromArgb(221,214,253),40f))
+                using(var pen=new Pen(Shade(Accent),6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
                     g.FillPath(brush,bg);
-                    if(type=="logo"){g.DrawBeziers(pen,new[]{new Point(42,55),new Point(55,53),new Point(60,75),new Point(72,54),new Point(80,37),new Point(87,55),new Point(103,50)});}
-                    else if(type=="folder"){g.DrawLines(pen,new[]{new Point(42,71),new Point(42,43),new Point(61,43),new Point(68,50),new Point(101,50),new Point(101,71),new Point(42,71)});}
+                    if(type=="folder"){g.DrawLines(pen,new[]{new Point(42,71),new Point(42,43),new Point(61,43),new Point(68,50),new Point(101,50),new Point(101,71),new Point(42,71)});}
                     else if(type=="transfer"){g.DrawLines(pen,new[]{new Point(54,65),new Point(54,39),new Point(44,48),new Point(54,39),new Point(64,48)});g.DrawLines(pen,new[]{new Point(90,39),new Point(90,65),new Point(80,56),new Point(90,65),new Point(100,56)});}
                     else {g.DrawRectangle(pen,42,35,60,38);g.DrawLine(pen,72,74,72,83);g.DrawLine(pen,62,83,82,83);}
                 }
@@ -410,7 +416,7 @@ namespace JarvisLink
         }
         public ControlWindow()
         {
-            Text="FRIDAY - AI Remote assistant";Icon=SystemIcons.Application;StartPosition=FormStartPosition.CenterScreen;
+            Text="FRIDAY - AI Remote assistant";Icon=FridayIcon;StartPosition=FormStartPosition.CenterScreen;
             BackColor=Canvas;ForeColor=Ink;Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;
             ClientSize=new Size(1220,733);MinimumSize=new Size(977,691);
             BuildPairing();

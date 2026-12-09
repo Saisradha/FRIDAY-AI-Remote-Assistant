@@ -64,7 +64,10 @@ public final class MainActivity extends Activity {
         body.requestFocus();
 
         LinearLayout brand = row(body,0);
-        brand.addView(orb(42),new LinearLayout.LayoutParams(dp(42),dp(42)));
+        android.widget.ImageView brandIcon=new android.widget.ImageView(this);
+        brandIcon.setImageResource(getApplicationInfo().icon);
+        brandIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        brand.addView(brandIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
         LinearLayout wordmark=column();
         LinearLayout.LayoutParams wordmarkSize=new LinearLayout.LayoutParams(0,-2,1);
         wordmarkSize.leftMargin=dp(11);

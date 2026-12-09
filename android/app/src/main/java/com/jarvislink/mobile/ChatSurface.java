@@ -51,7 +51,10 @@ final class ChatSurface {
 
         LinearLayout header=row();
         header.setPadding(dp(16),0,dp(14),0);
-        header.addView(new Art("brand"),new LinearLayout.LayoutParams(dp(44),dp(40)));
+        android.widget.ImageView brandIcon=new android.widget.ImageView(owner);
+        brandIcon.setImageResource(owner.getApplicationInfo().icon);
+        brandIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(brandIcon,new LinearLayout.LayoutParams(dp(44),dp(40)));
         LinearLayout wordmark=column();
         wordmark.setPadding(dp(8),0,0,0);
         wordmark.addView(label("FRIDAY",22,true),new LinearLayout.LayoutParams(-1,-2));
@@ -358,7 +361,6 @@ final class ChatSurface {
                     field(c,w*.92f,h*.97f,w*.80f,dark?0x4e00a9d2:0x5880f1ef);
                     field(c,w*.92f,h*.52f,w*.65f,dark?0x2c5932da:0x255a51ee);
                     ribbon(c,w,h,dark);break;
-                case "brand":
                 case "avatar":
                     if(kind.equals("avatar")){
                         p.setColor(dark?0xff12324a:0xfff3fdff);c.drawCircle(w/2,h/2,Math.min(w,h)*.48f,p);
