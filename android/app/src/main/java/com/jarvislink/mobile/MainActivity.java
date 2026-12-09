@@ -5,7 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
+
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -38,80 +38,146 @@ public final class MainActivity extends Activity {
     private boolean busy, listening; private volatile boolean closed;
     private SpeechRecognizer speech;
     private EditText code, command;
-    private TextView state, result, hint; private Button appearanceButton; private int resultTone=MINT;
+    private TextView state, result, hint, homeState, remoteState, deviceTitle; private Button desktopAction; private LinearLayout[] sections; private Button[] tabs; private LinearLayout pairEntry, pairGuide; private ScrollView pageScroll; private LinearLayout navigation; private Button brandSettings; private int activeSection; private int resultTone=MINT;
     private Button pair, disconnect, mic, send, live, scan, chat, fileButton; private DesktopPanel panel; private FilesPanel filesPanel; private ChatCallPanel chatPanel;
 
     @Override public void onCreate(Bundle saved) {
         setTheme(AppAppearance.activityTheme(this));
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        ScrollView scroll = new ScrollView(this);
-        AppAppearance.bind(scroll,p->scroll.setBackground(gradient(p.map(0xffedf2ff),p.map(0xfffbfbff),p.map(0xffe1f8f4))));
-        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        AppAppearance.bind(shell,p->shell.setBackground(gradient(p.map(0xffedf2ff),p.map(0xfffbfbff),p.map(0xffe1f8f4))));
+        shell.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets a = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
             v.setPadding(a.left, a.top, a.right, a.bottom);
             return insets;
         });
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(22), dp(20), dp(22), dp(28));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body = column();
+        body.setPadding(dp(20), dp(14), dp(20), dp(20));
         body.setFocusableInTouchMode(true);
         scroll.addView(body);
-        setContentView(scroll);
+        setContentView(shell);
         body.requestFocus();
 
-        TextView eyebrow = label("FRIDAY  /  CONNECTION CENTER", 12, MINT);
-        eyebrow.setLetterSpacing(.14f);
-        body.addView(eyebrow);
-        TextView title = label("Your devices, connected.", 30, TEXT);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        LinearLayout hero=card(body);
+        LinearLayout brand = row(body,0);
+        brand.addView(orb(42),new LinearLayout.LayoutParams(dp(42),dp(42)));
+        LinearLayout wordmark=column();
+        LinearLayout.LayoutParams wordmarkSize=new LinearLayout.LayoutParams(0,-2,1);
+        wordmarkSize.leftMargin=dp(11);
+        brand.addView(wordmark,wordmarkSize);
+        TextView brandText=heading("FRIDAY",24);brandText.setLetterSpacing(.13f);
+        wordmark.addView(brandText);
+        wordmark.addView(label("Your personal AI assistant",12,SOFT));
+        brandSettings=button("Settings",false,v->showSection(2));
+        brand.addView(brandSettings,new LinearLayout.LayoutParams(-2,-2));
+
+        sections=new LinearLayout[]{column(),column(),column(),column(),column()};
+        for(LinearLayout page:sections)add(body,page,16);
+
+        LinearLayout home=sections[0];
+        LinearLayout hero=card(home);
         AppAppearance.bind(hero,p->hero.setBackground(gradient(p.map(0xffe7e9ff),p.map(0xfff6f8ff),p.map(0xffd5f7f3))));
-        TextView orb=label("F",21,Color.WHITE);
-        orb.setGravity(android.view.Gravity.CENTER);orb.setTypeface(null,Typeface.BOLD);
-        GradientDrawable glow=gradient(0xff41e7dd,0xff496ddd,0xff5344aa);glow.setShape(GradientDrawable.OVAL);
-        orb.setBackground(glow);orb.setElevation(dp(4));hero.addView(orb,new LinearLayout.LayoutParams(dp(47),dp(47)));
-        LinearLayout.LayoutParams titleMargin=new LinearLayout.LayoutParams(-1,-2);titleMargin.topMargin=dp(12);
-        hero.addView(title,titleMargin);
-        add(hero,label("Manage your Windows workspace from your phone.",15,TEXT),8);
+        hero.addView(orb(72),new LinearLayout.LayoutParams(dp(72),dp(72)));
+        add(hero,heading("Hello!",30),12);
+        add(hero,label("How can I help you today?",16,SOFT),4);
+        LinearLayout device=card(home);
+        device.addView(heading("Your laptop",19));
+        homeState=label("",14,MINT); add(device,homeState,5);
+        add(device,button("Manage connection",false,v->showSection(1)),10);
 
+        LinearLayout primary=row(home,12);
+        live=button("Remote control",true,v->showSection(3));
+        fileButton=button("Transfers",false,v->openTransfersFromUi());
+        cell(primary,live,0); cell(primary,fileButton,8);
+        LinearLayout secondary=row(home,8);
+        chat=button("FRIDAY AI",true,v->openChat());
+        cell(secondary,chat,0); cell(secondary,button("Devices",false,v->showSection(1)),8);
 
-        LinearLayout pairCard = card(body);
-        pairCard.addView(label("Pair your laptop", 20, TEXT));
-        state = label("Not connected", 14, SOFT); state.setTypeface(null,Typeface.BOLD); AppAppearance.bind(state,p->{state.setBackground(shape(p.map(0xffecf3fa),20));state.setTextColor(p.map(laptop==null?SOFT:MINT));}); state.setPadding(dp(12),dp(9),dp(12),dp(9));
+        LinearLayout devices=sections[1];
+        deviceTitle=heading("Connect your devices",27);
+        devices.addView(deviceTitle);
+        add(devices,label("Pair your Windows laptop with this phone.",14,SOFT),5);
+        LinearLayout pairCard=card(devices);
+        pairCard.addView(heading("Windows laptop",19));
+        state=label("Not connected",14,SOFT);
+        state.setTypeface(null,Typeface.BOLD);
+        AppAppearance.bind(state,p->{state.setBackground(shape(p.map(0xffecf3fa),20));state.setTextColor(p.map(laptop==null?SOFT:MINT));});
+        state.setPadding(dp(12),dp(9),dp(12),dp(9));
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(pairCard, state, 6);
-        add(pairCard, label("Use your own laptop’s code on trusted home Wi-Fi. Keep the code private.", 14, SOFT), 8);
-        code = field("Enter or paste pairing code", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 240);
+        add(pairCard,state,8);
+        pairEntry=card(devices);
+        AppAppearance.bind(pairEntry,p->pairEntry.setBackground(gradient(p.map(0xffe7e9ff),p.map(0xfff6f8ff),p.map(0xffd5f7f3))));
+        pairEntry.addView(heading("Pair this phone",20));
+        add(pairEntry,label("Scan the QR from FRIDAY on Windows, or enter its six-character code.",14,SOFT),6);
+        code=field("Enter pairing code",InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,240);
         code.setContentDescription("Pairing code from laptop");
         code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         scan=button("Scan pairing QR",true,v->scanPairing());
-        add(pairCard,scan,10);
-        add(pairCard, code, 10);
-        pair = button("Connect with code", false, v -> pair());
-        disconnect = button("Disconnect", false, v -> disconnect());
-        add(pairCard, pair, 8);
-        add(pairCard, disconnect, 6);
+        add(pairEntry,scan,12);
+        add(pairEntry,code,8);
+        pair=button("Connect with code",false,v->pair());
+        add(pairEntry,pair,8);
+        disconnect=button("Disconnect",false,v->disconnect());
+        add(pairCard,disconnect,8);
+        pairGuide=card(devices);
+        pairGuide.addView(heading("How to pair",20));
+        add(pairGuide,label("1. Open FRIDAY on your laptop.",14,TEXT),8);
+        add(pairGuide,label("2. Scan the QR or enter the code.",14,TEXT),5);
+        add(pairGuide,label("3. For a short code, match the verification and approve on Windows.",14,TEXT),5);
 
-        LinearLayout callCard=card(body);
-        callCard.addView(label("FRIDAY chat",20,TEXT));
-        add(callCard,label("Ask for a laptop action or start a voice call.",14,SOFT),6);
-        chat=button("Open chat",true,v->openChat());
-        add(callCard,chat,10);
-        LinearLayout desk=card(body);
-        desk.addView(label("Laptop controls",20,TEXT));
-        add(desk,label("View your primary screen. Turn on touch only when you need it.",14,SOFT),6);
-        live=button("Open live desktop",true,v->openDesktopFromUi());
-        add(desk,live,8);
-        fileButton=button("Browse laptop files",false,v->openFilesFromUi());
-        add(desk,fileButton,8);
+        LinearLayout settings=sections[2];
+        settings.addView(heading("Settings & personalization",26));
+        add(settings,label("Make FRIDAY yours.",14,SOFT),4);
+        LinearLayout preferences=card(settings);
+        preferences.addView(heading("Appearance",20));
+        add(preferences,label("Choose a theme. Your connection stays open.",14,SOFT),5);
+        LinearLayout themeChoices=row(preferences,9);
+        for(AppAppearance.Mode mode:new AppAppearance.Mode[]{AppAppearance.Mode.LIGHT,AppAppearance.Mode.DARK,AppAppearance.Mode.SYSTEM}){
+            String caption=mode==AppAppearance.Mode.SYSTEM?"System":mode.display;
+            Button option=button(caption,false,v->{AppAppearance.save(this,mode);applyAppearance();});
+            option.setTextSize(13);
+            option.setPadding(dp(2),dp(5),dp(2),dp(5));
+            option.setContentDescription(mode.display);
+            AppAppearance.bind(option,p->{
+                boolean selected=AppAppearance.read(this)==mode;
+                option.setText(selected?"✓ "+caption:caption);
+                option.setSelected(selected);
+                option.setTextColor(selected?Color.WHITE:p.ink());
+                option.setBackground(selected?gradient(0xff087c82,0xff2063a2,0xff5154b7):shape(p.buttonOutline(),22));
+            });
+            cell(themeChoices,option,mode==AppAppearance.Mode.LIGHT?0:5);
+        }
+        LinearLayout settingsDevices=card(settings);
+        settingsDevices.addView(heading("Device access",19));
+        add(settingsDevices,label("Manage the connection to your Windows laptop.",14,SOFT),5);
+        add(settingsDevices,button("Connected devices",false,v->showSection(1)),8);
 
-        LinearLayout preferences=card(body);
-        preferences.addView(label("Appearance",20,TEXT));
-        add(preferences,label("Choose a theme for FRIDAY.",14,SOFT),6);
-        appearanceButton=button("", false, v -> showAppearance());
-        add(preferences,appearanceButton,8);
-        LinearLayout cmdCard = card(body);
+        LinearLayout privacy=card(settings);
+        privacy.addView(heading("Permissions & security",19));
+        add(privacy,label("You control camera and microphone access in Android. Your laptop connection uses encrypted local Wi-Fi.",14,SOFT),5);
+        add(privacy,button("Android app permissions",false,v->startActivity(new Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package",getPackageName(),null)))),8);
+        LinearLayout about=card(settings);
+        about.addView(heading("About FRIDAY",19));
+        add(about,label(versionLabel(),14,SOFT),5);
+
+        LinearLayout remote=sections[3];
+        remote.addView(heading("Remote mode",27));
+        add(remote,label("Use your Windows laptop from this phone.",14,SOFT),4);
+        LinearLayout remoteCard=card(remote);
+        remoteCard.addView(heading("Windows laptop",19));
+        remoteState=label("",14,MINT);add(remoteCard,remoteState,5);
+        add(remoteCard,label("Local · same Wi-Fi",14,SOFT),6);
+        add(remoteCard,label("Over-internet access is not available in this build.",13,SOFT),4);
+        desktopAction=button("Open live desktop",true,v->openDesktopFromUi());
+        add(remoteCard,desktopAction,10);
+        add(remoteCard,button("Manage connection",false,v->showSection(1)),7);
+        LinearLayout cmdCard = card(remote);
         cmdCard.addView(label("Manual command", 20, TEXT));
         command = field("Type or review what you said", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 160);
         command.setContentDescription("Command to review");
@@ -126,7 +192,7 @@ public final class MainActivity extends Activity {
         result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); AppAppearance.bind(result,p->result.setTextColor(p.map(resultTone)));
         add(cmdCard, result, 8);
 
-        LinearLayout presets = card(body);
+        LinearLayout presets = card(remote);
         presets.addView(label("Try a command", 19, TEXT));
         add(presets, label("Tapping fills the command box. Nothing runs until you send it.", 14, SOFT), 5);
         for (String name : new String[]{"open notepad", "open calculator", "open youtube", "volume up", "show desktop", "play pause"}) {
@@ -136,10 +202,131 @@ public final class MainActivity extends Activity {
                 hint.setText("Review the command above and tap Send command.");
             }), 5);
         }
-        applyAppearance();
-        if(saved==null)body.post(()->openChat());
+        LinearLayout intro=sections[4];
+        LinearLayout onboarding=card(intro);
+        onboarding.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        onboarding.setPadding(dp(20),dp(34),dp(20),dp(26));
+        AppAppearance.bind(onboarding,p->onboarding.setBackground(gradient(p.map(0xffe7e9ff),p.map(0xfff6f8ff),p.map(0xffd5f7f3))));
+        onboarding.addView(orb(110),new LinearLayout.LayoutParams(dp(110),dp(110)));
+        TextView introTitle=heading("Connect your devices",30);
+        introTitle.setGravity(android.view.Gravity.CENTER);
+        add(onboarding,introTitle,20);
+        TextView introDetails=label("Use FRIDAY across your laptop and phone.",16,SOFT);
+        introDetails.setGravity(android.view.Gravity.CENTER);
+        add(onboarding,introDetails,9);
+        add(onboarding,button("Get started",true,v->finishOnboarding(1)),26);
+        add(onboarding,button("Skip for now",false,v->finishOnboarding(0)),9);
+
+        navigation=row(shell,0);
+        navigation.setPadding(dp(10),dp(6),dp(10),dp(9));
+        AppAppearance.bind(navigation,p->navigation.setBackground(shape(p.map(CARD),18)));
+        tabs=new Button[]{
+            button("Home",false,v->showSection(0)),
+            button("Devices",false,v->showSection(1)),
+            button("Settings",false,v->showSection(2))
+        };
+        for(int i=0;i<tabs.length;i++){
+            Button tab=tabs[i]; int page=i;
+            tab.setTextSize(13);tab.setPadding(dp(4),dp(4),dp(4),dp(4));
+            AppAppearance.bind(tab,p->{
+                boolean selected=page==activeSection||(page==0&&activeSection==3);
+                tab.setSelected(selected);
+                tab.setTextColor(selected?p.map(MINT):p.soft());
+                tab.setBackground(shape(selected?p.map(0xffe3f5f0):Color.TRANSPARENT,18));
+            });
+            cell(navigation,tab,i==0?0:4);
+        }
+        pageScroll=scroll;
+        boolean onboarded=getSharedPreferences("friday_onboarding",MODE_PRIVATE).getBoolean("complete",false);
+        showSection(saved==null?(onboarded?0:4):saved.getInt("friday_page",onboarded?0:4));
         refresh();
     }
+
+    private void showSection(int index) {
+        if(index<0||index>=sections.length)index=0;
+        activeSection=index;
+        navigation.setVisibility(index==4?View.GONE:View.VISIBLE);
+        brandSettings.setVisibility(index==4?View.GONE:View.VISIBLE);
+        for(int i=0;i<sections.length;i++)sections[i].setVisibility(i==index?View.VISIBLE:View.GONE);
+        ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+            .hideSoftInputFromWindow(pageScroll.getWindowToken(),0);
+        pageScroll.post(()->pageScroll.scrollTo(0,0));
+        applyAppearance();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putInt("friday_page",activeSection);
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onBackPressed(){
+        if(activeSection==4){finishOnboarding(0);return;}
+        if(activeSection!=0)showSection(0);else super.onBackPressed();
+    }
+
+    private void finishOnboarding(int destination) {
+        getSharedPreferences("friday_onboarding",MODE_PRIVATE).edit().putBoolean("complete",true).apply();
+        showSection(destination);
+    }
+
+    private String versionLabel() {
+        try {
+            String name=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            return name==null?"FRIDAY for Android":"Android version "+name;
+        } catch(PackageManager.NameNotFoundException e) {
+            return "FRIDAY for Android";
+        }
+    }
+
+    private LinearLayout column(){
+        LinearLayout v=new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
+    }
+
+    private LinearLayout row(LinearLayout parent,int top){
+        LinearLayout v=new LinearLayout(this);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        add(parent,v,top);
+        return v;
+    }
+
+    private void cell(LinearLayout row,View view,int left){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1f);
+        p.leftMargin=dp(left);row.addView(view,p);
+    }
+
+    private TextView heading(String title,int sp){
+        TextView t=label(title,sp,TEXT);
+        t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        return t;
+    }
+
+    private View orb(int size){
+        final float scale=dp(size);
+        View view=new View(this) {
+            final android.graphics.Paint brush=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas c){
+                super.onDraw(c);
+                float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(x,y)*.95f;
+                if(r<=0)return;
+                brush.setShader(new android.graphics.RadialGradient(x-r*.35f,y-r*.48f,r*1.58f,
+                    new int[]{0xffd7fffc,0xff2acbcf,0xff3162c2,0xff5b42ae},
+                    new float[]{0f,.29f,.68f,1f},android.graphics.Shader.TileMode.CLAMP));
+                c.drawCircle(x,y,r,brush);
+                brush.setShader(null);
+                brush.setColor(0xaaffffff);
+                brush.setStrokeWidth(Math.max(1f,scale*.021f));
+                brush.setStyle(android.graphics.Paint.Style.STROKE);
+                c.drawOval(x-r*.77f,y-r*.42f,x+r*.77f,y+r*.42f,brush);
+                brush.setStyle(android.graphics.Paint.Style.FILL);
+            }
+        };
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
+    }
+
 
     private void scanPairing() {
         if(busy||laptop!=null)return;
@@ -188,7 +375,7 @@ public final class MainActivity extends Activity {
                 busy = false;
                 laptop = outcome == null ? proposed : null;
                 state.setText(outcome == null ? "Connected | encrypted Wi-Fi" : outcome);
-                if(outcome==null)openChat();
+                if(outcome==null)showSection(1);
                 refresh();
             });
         });
@@ -321,23 +508,8 @@ public final class MainActivity extends Activity {
         if (panel != null && panel.isShowing()) panel.reflow(config);
     }
 
-    private void showAppearance() {
-        AppAppearance.Mode[] choices=AppAppearance.Mode.values();
-        CharSequence[] names=new CharSequence[choices.length];
-        for(int i=0;i<choices.length;i++)names[i]=choices[i].display;
-        new android.app.AlertDialog.Builder(this,AppAppearance.palette(this).dark
-                ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("Appearance")
-            .setSingleChoiceItems(names,AppAppearance.read(this).ordinal(),(dialog,index)->{
-                AppAppearance.save(this,choices[index]);
-                dialog.dismiss();
-                applyAppearance();
-            })
-            .setNegativeButton("Cancel",null).show();
-    }
-
     private void applyAppearance() {
-        if(appearanceButton!=null)appearanceButton.setText(AppAppearance.read(this).display);
+
         AppAppearance.apply(getWindow());
         if(panel!=null&&panel.isShowing())AppAppearance.apply(panel.getWindow());
         if(filesPanel!=null&&filesPanel.isShowing())AppAppearance.apply(filesPanel.getWindow());
@@ -349,8 +521,18 @@ public final class MainActivity extends Activity {
         closeChat(); if(laptop==null)return;
         if(panel!=null&&panel.isShowing())return;
         if(listening)stopSpeech();
-        panel=new DesktopPanel(this,laptop);panel.setOwnerActivity(this);panel.show();AppAppearance.apply(panel.getWindow());
+        panel=new DesktopPanel(this,laptop,this::openChat,this::openVoiceFromDesktop,()->showSection(2));panel.setOwnerActivity(this);panel.show();AppAppearance.apply(panel.getWindow());
     }
+    private void openTransfersFromUi() {
+        openFilesFromUi();
+        if(filesPanel!=null&&filesPanel.isShowing())filesPanel.openTransfers();
+    }
+
+    private void openVoiceFromDesktop() {
+        openChat();
+        if(chatPanel!=null&&chatPanel.isShowing())chatPanel.openVoice();
+    }
+
     void openFilesFromUi() {
         if(closed||busy)return;
         closeChat(); if(laptop==null)return;
@@ -399,7 +581,15 @@ public final class MainActivity extends Activity {
         fileButton.setEnabled(!busy&&laptop!=null);fileButton.setAlpha(fileButton.isEnabled()?1f:.45f);
         chat.setEnabled(!busy); chat.setAlpha(chat.isEnabled()?1f:.45f);
         scan.setEnabled(!busy && laptop == null); scan.setVisibility(laptop==null?View.VISIBLE:View.GONE);
-        live.setEnabled(!busy && laptop != null); live.setAlpha(live.isEnabled()?1f:.45f); pair.setEnabled(!busy && laptop == null);
+        boolean paired = laptop != null;
+        homeState.setText(paired ? "Paired · encrypted Wi-Fi" : "Not paired");
+        remoteState.setText(paired ? "Paired · encrypted Wi-Fi" : "Waiting for laptop");
+        deviceTitle.setText(paired?"Connected devices":"Connect your devices");
+        pairEntry.setVisibility(paired?View.GONE:View.VISIBLE);
+        pairGuide.setVisibility(paired?View.GONE:View.VISIBLE);
+        desktopAction.setEnabled(!busy && paired);
+        desktopAction.setAlpha(desktopAction.isEnabled()?1f:.45f);
+        pair.setEnabled(!busy && !paired);
         code.setEnabled(!busy && laptop == null);
         disconnect.setVisibility(laptop == null ? View.GONE : View.VISIBLE);
         disconnect.setEnabled(!busy);

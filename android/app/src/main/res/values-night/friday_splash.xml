@@ -1,0 +1,1 @@
+<resources><style name="FridayLaunch" parent="android:style/Theme.Material.NoActionBar"><item name="android:windowSplashScreenBackground">#10182B</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item><item name="android:windowBackground">#10182B</item></style></resources>

@@ -45,7 +45,7 @@ final class ChatCallPanel extends Dialog {
     private final ChatSurface surface;
     private final BundledSpeech input;
     private final EditText composer;
-    private final TextView status;
+
     private final Button call,mic,send;
     private boolean pendingPermission, startingVoice;
     private TextToSpeech tts;
@@ -64,12 +64,13 @@ final class ChatCallPanel extends Dialog {
         this.owner=owner;this.laptop=laptop;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window w=getWindow();
-        if(w!=null){w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+        if(w!=null){w.setDecorFitsSystemWindows(false);w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
         input=new BundledSpeech(owner.getApplicationContext());
         surface=new ChatSurface(owner);
-        status=surface.status;composer=surface.composer;call=surface.call;mic=surface.mic;send=surface.send;
-        call.setOnClickListener(v->{if(active)endCall();else startCall();});
-        mic.setOnClickListener(v->{muted=!muted;misses=0;if(muted)stopInput();else arm(150);refresh();});
+        composer=surface.composer;call=surface.call;mic=surface.mic;send=surface.send;
+        call.setOnClickListener(v->{surface.showVoice(true);if(!active)startCall();});
+        mic.setOnClickListener(v->toggleMicrophone());
+        surface.setVoiceActions(()->{if(active)toggleMicrophone();else startCall();},()->{if(active)endCall();});
         send.setOnClickListener(v->typed());
         composer.setOnEditorActionListener((v,a,e)->{
             if(a!=EditorInfo.IME_ACTION_SEND)return false;typed();return true;
@@ -83,12 +84,24 @@ final class ChatCallPanel extends Dialog {
     }
     private void refresh(){
         if(closed)return;
-        surface.callState(active,muted);call.setEnabled(active||!working);
-
-        composer.setEnabled(!working);send.setEnabled(!working);
-        status.setText(!active?(working?"Waiting for Windows...":(laptop==null?"Laptop not connected":"Laptop connected")):
-            muted?"Call open | Microphone muted":working?"Call open | Working":speaking?"Call open | Jarvis speaking":
-            listening?"Listening":"Starting microphone…");
+        surface.updateStatus(laptop!=null,active,muted,working,speaking,listening);
+    }
+    @Override protected void onStart(){
+        super.onStart();
+        Window window=getWindow();
+        if(window!=null){
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+            AppAppearance.apply(window);
+        }
+    }
+    void openVoice(){if(!closed)surface.showVoice(true);}
+    private void toggleMicrophone(){
+        if(!active||closed)return;
+        muted=!muted;misses=0;
+        if(muted)stopInput();else arm(150);
+        refresh();
     }
     private void typed(){
         if(closed||working)return;String text=composer.getText().toString().trim();
@@ -197,7 +210,7 @@ final class ChatCallPanel extends Dialog {
         bubble(false,words);refresh();if(!active||closed)return;
         stopInput();stopOutput();
         if(!ttsReady||tts==null){arm(350);return;}
-        speaking=true;speakingId="jarvis-"+(++utterance);refresh();
+        speaking=true;speakingId="friday-"+(++utterance);refresh();
         try{if(tts.speak(words,TextToSpeech.QUEUE_FLUSH,null,speakingId)==TextToSpeech.SUCCESS){ui.postDelayed(outputTimeout,18000);return;}}catch(RuntimeException ignored){}
         speechDone(speakingId);
     }
