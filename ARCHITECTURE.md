@@ -1,0 +1,17 @@
+# FRIDAY architecture
+
+## Current LAN release
+
+Android connects directly to the Windows host on a trusted private network. The Windows tray app controls the host lifecycle and exposes screen sharing and file access only after separate session opt-ins. Android validates the paired TLS fingerprint. A typed six-character code locates the Windows host; comparing the verification code and approving on Windows is required before credentials are released. These credentials are scoped to the running sharing session, not an internet device registry.
+
+The Windows host dispatches supported actions, talks to the desktop helper for capture/input, and restricts file operations to authorized Windows locations. Android includes an offline English recognizer and constrained command handling. This is not a model-driven agent. Android is the controller in the current release; Windows-to-Android screen control is not implemented.
+
+## Proposed Remote Mode boundary
+
+Keep the LAN route independent of any internet service. Use a separate, authenticated signaling service for approved devices, and negotiate a mutually authenticated encrypted session for direct or relay transport. The existing LAN listener is not a public endpoint: do not port-forward it or remove its private-network checks. A numeric or short pairing code is not a standalone internet credential.
+
+Give each platform a protected per-install identity. Pairing, trusted-device revocation, permissions, session expiration and transport negotiation must be verified before files, screen input or voice commands are accepted remotely. Cross-network reconnects should reuse a valid device identity, not reuse an expired session credential.
+
+A relay must not receive decrypted screen or file payloads. Start with self-hosting and document operations and bandwidth costs before deployment. Do not require a paid subscription or a separate VPN for the intended native user flow.
+
+A laptop must be powered on, Windows running, and FRIDAY reachable. Do not present offline or fully shut-down devices as controllable. Android capture and input remain subject to system consent and restrictions.
