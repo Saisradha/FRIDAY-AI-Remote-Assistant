@@ -33,12 +33,12 @@ namespace JarvisLink
         private readonly TextBox shortCode = new TextBox();
         private readonly TableLayoutPanel panel = new TableLayoutPanel();
         private readonly Label checkLabel = new Label();
-        private readonly Button allow = new Button(), deny = new Button();
+        private readonly Button allow = new RoundedActionButton(), deny = new RoundedActionButton();
         private TableLayoutPanel content;
         private string pending;
-        private readonly Button start = new Button();
-        private readonly Button stop = new Button();
-        private readonly Button refresh = new Button();
+        private readonly Button start = new RoundedActionButton();
+        private readonly Button stop = new RoundedActionButton();
+        private readonly Button refresh = new RoundedActionButton();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private readonly ToolStripMenuItem trayStop = new ToolStripMenuItem("Stop connection");
@@ -48,7 +48,7 @@ namespace JarvisLink
         private Process session;
         private bool sessionMesh;
         private string meshFailure;
-        private readonly Button internet=new Button();
+        private readonly Button internet=new RoundedActionButton();
         private bool exiting, receivedQr, receivedCode;
 
         private sealed class NetworkChoice
@@ -73,19 +73,73 @@ namespace JarvisLink
         private static readonly Color Rail=Color.FromArgb(232,243,250);
         private sealed class RoundedCard:TableLayoutPanel
         {
+            public RoundedCard(){DoubleBuffered=true;ResizeRedraw=true;}
             protected override void OnPaintBackground(PaintEventArgs e)
             {
-                if(Width<3||Height<3)return;
-                e.Graphics.Clear(Shade(Canvas));e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-                int r=Math.Min(28,Math.Min(Width-1,Height-1));
-                using(var p=new GraphicsPath()){
-                    p.AddArc(0,0,r,r,180,90);p.AddArc(Width-1-r,0,r,r,270,90);
-                    p.AddArc(Width-1-r,Height-1-r,r,r,0,90);p.AddArc(0,Height-1-r,r,r,90,90);
-                    p.CloseFigure();using(var fill=new SolidBrush(Shade(PanelColor)))e.Graphics.FillPath(fill,p);
-                    using(var pen=new Pen(Shade(Edge)))e.Graphics.DrawPath(pen,p);
+                if(Width<5||Height<5)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                int radius=Math.Max(8,(int)Math.Round(17*g.DpiX/96f));
+                g.Clear(Shade(Canvas));
+                using(var p=Curve(new Rectangle(1,1,Width-3,Height-3),radius))
+                using(var fill=new SolidBrush(Shade(PanelColor)))
+                using(var pen=new Pen(Shade(Edge))){
+                    g.FillPath(fill,p);g.DrawPath(pen,p);
                 }
             }
         }
+        private sealed class RoundedActionButton:Button
+        {
+            internal bool Primary;
+            private bool hovered,pressed;
+            public RoundedActionButton(){
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
+                    ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|
+                    ControlStyles.SupportsTransparentBackColor,true);
+                UseVisualStyleBackColor=false;
+                BackColor=Color.Transparent;
+            }
+            protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hovered=true;Invalidate();}
+            protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hovered=false;pressed=false;Invalidate();}
+            protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
+            protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
+            protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture&&pressed){pressed=false;Invalidate();}}
+            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+            protected override void OnPaint(PaintEventArgs e){
+                if(Width<5||Height<5)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                float dpi=g.DpiX/96f;
+                var area=new Rectangle(1,1,Width-3,Height-3);
+                Color tint=Shade(Accent);
+                Color fill=Primary&&Enabled?(darkPalette?DarkPrimary:Accent):Shade(PanelColor);
+                if(Enabled&&(hovered||pressed))fill=Mix(fill,tint,pressed?.25f:.13f);
+                Color edge=Enabled&&hovered&&!Primary?Mix(Shade(Edge),tint,.48f):Shade(Edge);
+                if(Primary&&Enabled)edge=Mix(fill,tint,.32f);
+                int radius=Math.Max(6,(int)Math.Round(10*dpi));
+                using(var shape=Curve(area,radius))
+                using(var bg=new SolidBrush(fill))
+                using(var border=new Pen(edge)){
+                    g.FillPath(bg,shape);g.DrawPath(border,shape);
+                }
+                if(Focused&&ShowFocusCues){
+                    var inner=area;inner.Inflate(-3,-3);
+                    if(inner.Width>4&&inner.Height>4)
+                        using(var ring=Curve(inner,Math.Max(3,radius-3)))
+                        using(var focus=new Pen(Primary&&Enabled?Color.White:tint){DashStyle=DashStyle.Dot})
+                            g.DrawPath(focus,ring);
+                }
+                var textArea=area;textArea.Inflate(-7,0);
+                Color text=Enabled?(Primary?Color.White:Shade(Ink)):Shade(Muted);
+                if(textArea.Width>0)
+                    TextRenderer.DrawText(g,Text,Font,textArea,text,TextFormatFlags.HorizontalCenter|
+                        TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|
+                        TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+            }
+            private static Color Mix(Color a,Color b,float f){
+                return Color.FromArgb((int)(a.R+(b.R-a.R)*f),(int)(a.G+(b.G-a.G)*f),(int)(a.B+(b.B-a.B)*f));
+            }
+        }
+
         private static TableLayoutPanel Stack(TableLayoutPanel t,params int[] heights)
         {
             t.ColumnCount=1;t.RowCount=heights.Length;t.Dock=DockStyle.Fill;t.Margin=new Padding(0);
@@ -352,6 +406,7 @@ namespace JarvisLink
         private static TableLayoutPanel Horizontal(params int[] widths)
         {
             var t=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=widths.Length,RowCount=1,Margin=new Padding(0),BackColor=Color.Transparent};
+            t.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             foreach(int n in widths)t.ColumnStyles.Add(new ColumnStyle(n<0?SizeType.Percent:SizeType.Absolute,Math.Abs(n)));
             return t;
         }
@@ -395,7 +450,7 @@ namespace JarvisLink
                 int size=Math.Min((int)Math.Round(36*unit),Height-2*inset);
                 if(size<8)return;
                 var bounds=new Rectangle(1,1,Width-3,Height-3);
-                using(var card=Curve(bounds,(int)Math.Round(11*unit)))
+                using(var card=Curve(bounds,(int)Math.Round(16*unit)))
                 using(var fill=new SolidBrush(Shade(hot||pressed?Pale:PanelColor)))
                 using(var edge=new Pen(Shade(Focused||hot?Accent:Edge),Focused&&ShowFocusCues?2f:1f)){
                     g.FillPath(fill,card);g.DrawPath(edge,card);
@@ -679,7 +734,7 @@ namespace JarvisLink
         }
         private static Button PageAction(TableLayoutPanel parent,int column,string label,Action action,bool primary=false)
         {
-            var button=new Button{Text=label,Name=label};
+            var button=new RoundedActionButton{Text=label,Name=label};
             StyleButton(button,primary);button.Margin=new Padding(0,2,10,2);
             button.Click+=delegate{action();};parent.Controls.Add(button,column,0);return button;
         }
@@ -876,14 +931,14 @@ namespace JarvisLink
             heroCopy.Controls.Add(Caption("DEVICE WORKSPACE",8.6f,Accent,true),0,0);
             var homeTitle=Caption("Command Center",25,Ink,true);homeTitle.Name="DashboardTitle";heroCopy.Controls.Add(homeTitle,0,1);
             heroCopy.Controls.Add(Caption("Manage your laptop and phone from one place.",10,Muted),0,2);
-            var pair=new Button{Text="Pair a device",Name="PairDevice"};StyleButton(pair,true);pair.Margin=new Padding(0,3,0,0);pair.Click+=delegate{ShowPairing("");};
+            var pair=new RoundedActionButton{Text="Pair a device",Name="PairDevice"};StyleButton(pair,true);pair.Margin=new Padding(0,3,0,0);pair.Click+=delegate{ShowPairing("");};
             var pairLane=Horizontal(133,-100);pairLane.Controls.Add(pair,0,0);heroCopy.Controls.Add(pairLane,0,3);
             heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);
             hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
 
             var deviceHeading=Horizontal(-100,114);
             deviceHeading.Controls.Add(Caption("Devices",15.5f,Ink,true),0,0);
-            var manage=new Button{Text="Manage devices",Name="ManageDevices"};StyleButton(manage,false);
+            var manage=new RoundedActionButton{Text="Manage devices",Name="ManageDevices"};StyleButton(manage,false);
             manage.Margin=new Padding(0,2,0,6);manage.Click+=delegate{OpenPage(Page.Devices);};deviceHeading.Controls.Add(manage,1,0);
             main.Controls.Add(deviceHeading,0,1);
             var devices=Horizontal(-50,13,-50);devices.Margin=new Padding(0,2,0,2);
@@ -894,11 +949,11 @@ namespace JarvisLink
             var lower=Horizontal(-55,15,-45);
             var tools=Stack(new BufferedTable(),35,96,10,96,0);
             tools.Controls.Add(Caption("Quick actions",15.5f,Ink,true),0,0);
-            var tiles=Horizontal(-50,-50);tiles.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            var tiles=Horizontal(-50,-50);
             tiles.Controls.Add(Tile("screen","Remote Control","Use phone as touchpad",()=>OpenPage(Page.Control)),0,0);
             tiles.Controls.Add(Tile("folder","Browse Files","Open File Explorer",()=>OpenPage(Page.Files),0),1,0);
             tools.Controls.Add(tiles,0,1);
-            var more=Horizontal(-50,-50);more.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            var more=Horizontal(-50,-50);
             more.Controls.Add(Tile("transfer","Transfer Files","Send and receive files",()=>OpenPage(Page.Transfers)),0,0);
             more.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare),0),1,0);
             tools.Controls.Add(more,0,3);lower.Controls.Add(tools,0,0);
@@ -910,7 +965,7 @@ namespace JarvisLink
             var summary=Caption("Sharing is off",9.5f,Accent,true);summary.AutoEllipsis=true;
             status.TextChanged+=delegate{summary.Text=status.Text;summary.AccessibleDescription=status.Text;};
             state.Controls.Add(summary,0,1);
-            var revoke=new Button{Text="Connection controls",Name="ConnectionControls"};StyleButton(revoke,false);revoke.Margin=new Padding(0);revoke.Click+=delegate{ShowPairing("");};
+            var revoke=new RoundedActionButton{Text="Connection controls",Name="ConnectionControls"};StyleButton(revoke,false);revoke.Margin=new Padding(0);revoke.Click+=delegate{ShowPairing("");};
             var bottom=Horizontal(147,-100);bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,2);
             activity.Controls.Add(state,0,1);
             var transfers=Card(24,21,0);transfers.Margin=new Padding(0);
@@ -965,7 +1020,10 @@ namespace JarvisLink
         private static void StyleButton(Button b, bool primary)
         {
             b.Dock=DockStyle.Fill; b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=1;b.FlatAppearance.BorderColor=Shade(primary?Accent:Edge);b.FlatAppearance.MouseOverBackColor=Shade(primary?Accent:Pale);
-            b.BackColor=primary?Accent:PanelColor; b.ForeColor=primary?Color.White:Ink; b.Cursor=Cursors.Hand;
+            var round=b as RoundedActionButton;
+            if(round!=null){round.Primary=primary;b.BackColor=Color.Transparent;b.FlatAppearance.BorderSize=0;}
+            else b.BackColor=primary?Accent:PanelColor;
+            b.ForeColor=primary?Color.White:Ink; b.Cursor=Cursors.Hand;
             b.Font=new Font("Segoe UI",9f,FontStyle.Bold);
         }
         private static bool PrivateAddress(IPAddress a)
