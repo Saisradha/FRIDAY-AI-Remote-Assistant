@@ -134,7 +134,7 @@ async function listDirectory(file, drive, parts, offset) {
       entries.push({name:entry.name,type:meta.isDirectory()?'directory':'file',
         size:meta.isDirectory()?0:Number(meta.size),modified:Number(meta.mtimeMs)});
     } catch (err) {
-      if (!['ENOENT','EPERM','EACCES','ENOTDIR','UNKNOWN','EINVAL'].includes(err.code)) throw err;
+      if (!['ENOENT','EPERM','EACCES','EBUSY','ENOTDIR','UNKNOWN','EINVAL'].includes(err.code)) throw err;
     }
   }
   entries.sort((a,b)=>(a.type==='directory'?0:1)-(b.type==='directory'?0:1) || a.name.localeCompare(b.name));
@@ -229,6 +229,7 @@ function errorResponse(err) {
   if (err instanceof FileError) return [err.status,err.message];
   if (['ENOENT','ENOTDIR'].includes(err.code)) return [404,'File or folder not found.'];
   if (['EACCES','EPERM','ELOOP'].includes(err.code)) return [403,'Windows did not allow access to that file or folder.'];
+  if (err.code==='EBUSY') return [423,'Windows is using this file or folder. Close it on the laptop and try again.'];
   if (err.code==='EEXIST') return [409,'A file with that name already exists.'];
   if (err.code==='ENOSPC') return [507,'The laptop drive is full.'];
   return [500,'The laptop could not complete the file request.'];

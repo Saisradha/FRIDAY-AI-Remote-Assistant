@@ -89,3 +89,13 @@ test('discovers actual local drives through Windows PowerShell', {skip:process.p
   assert.ok(drives.length>0,'Windows should expose at least its local system drive');
   assert.ok(drives.every(d=>/^[A-Z]$/.test(d.id)),'only local drive IDs are returned');
 });
+
+test('opens the actual Windows system drive without failing on locked entries', {skip:process.platform!=='win32'}, async()=>{
+  const drive=(process.env.SystemDrive||'C:').charAt(0).toUpperCase();
+  const response={status:0,body:null,writeHead(status){this.status=status;},end(body){this.body=body;}};
+  const handle=createFiles();
+  const url='/v1/files/list?drive='+encodeURIComponent(drive)+'&path=';
+  assert.equal(await handle({method:'GET',url},response),true);
+  assert.equal(response.status,200);
+  assert.ok(Array.isArray(local(response.body).entries));
+});
