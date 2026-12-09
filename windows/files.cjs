@@ -37,7 +37,7 @@ async function getLocalDrives() {
   if (process.platform !== 'win32') return [];
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const script = [
-    "$ErrorActionPreference='Stop'",
+    "$ErrorActionPreference='Stop';",
     '[IO.DriveInfo]::GetDrives() | Where-Object {',
     "$_.DriveType -in 'Fixed','Removable' -and $_.IsReady",
     '} | ForEach-Object {',
