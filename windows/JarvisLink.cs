@@ -111,7 +111,6 @@ namespace JarvisLink
         private enum Appearance { System, Light, Dark }
         private Appearance appearance=Appearance.System;
         private static bool darkPalette;
-        private readonly ContextMenuStrip settingsMenu=new ContextMenuStrip();
         private readonly List<ToolStripMenuItem> appearanceItems=new List<ToolStripMenuItem>();
         private EventHandler darkHandle;
         private const string AppearanceKey=@"Software\FRIDAY\Preferences";
@@ -207,7 +206,7 @@ namespace JarvisLink
             if(before!=pick){Recolor(this,before,pick);if(pairWindow!=null)Recolor(pairWindow,before,pick);}
             foreach(ToolStripMenuItem item in appearanceItems)item.Checked=(Appearance)item.Tag==appearance;
             ToolStripRenderer renderer=pick?new ToolStripProfessionalRenderer(new NightMenuColors()):new ToolStripProfessionalRenderer();
-            StyleMenu(settingsMenu,renderer);StyleMenu(trayMenu,renderer);
+            StyleMenu(trayMenu,renderer);RefreshPage();
             TitleBar(this);TitleBar(pairWindow);
         }
         private void OnWindowsAppearanceChanged(object sender,UserPreferenceChangedEventArgs e)
@@ -329,47 +328,125 @@ namespace JarvisLink
             b.AccessibleName=name;StyleButton(b,false);b.BackColor=PanelColor;b.ForeColor=Ink;b.Click+=delegate{action();};
             art.Cursor=Cursors.Hand;art.Click+=delegate{action();};card.Controls.Add(b,1,0);return card;
         }
-        private string CapabilityGuide(bool desktopMode)
+
+        private enum Page { Dashboard, Control, Files, Transfers, Devices, Settings, ScreenShare }
+        private readonly Dictionary<Page,Button> pageButtons=new Dictionary<Page,Button>();
+        private Panel pageHost, detail;
+        private TableLayoutPanel dashboard;
+        private Page activePage;
+        private Label detailStatus;
+        private ListBox detailTransfers;
+        private Button detailDisconnect;
+
+        private string FeatureStatus(bool enabled)
         {
-            if(session==null)
-                return (desktopMode?"Enable live desktop":"Enable file access")+
-                    " in Connection settings, then start a connection and pair your Android phone.";
-            bool enabled=desktopMode?desktop.Checked:filesAccess.Checked;
-            if(!enabled)
-                return (desktopMode?"Live desktop":"File access")+
-                    " is off for this session. Stop it before changing access in Connection settings.";
-            if(!paired)
-                return (desktopMode?"Live desktop":"File access")+
-                    " is enabled. Pair your Android phone using the six-character code or QR in Connection settings.";
-            return desktopMode?
-                "Live desktop is enabled. On your paired Android phone, open Desktop, then enable touch when you want to control Windows.":
-                "File access is enabled. On your paired Android phone, open Files to browse this laptop and choose a file to upload or download.";
+            if(session==null)return "Connection stopped";
+            if(!enabled)return "Not enabled for this connection";
+            return paired?"Enabled - phone paired":"Enabled - waiting for your phone";
         }
-        private void ShowCapability(bool desktopMode)
+        private void RefreshPage()
         {
-            string title=desktopMode?"Remote control":"Laptop files";
-            using(var guide=new Form{Text="FRIDAY - "+title,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(430,198),
-                FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,BackColor=Canvas,Font=Font,Icon=Icon}){
-                bool controlsNeeded=session==null||!paired||!(desktopMode?desktop.Checked:filesAccess.Checked);
-                var body=Card(33,0,41);body.Padding=new Padding(17,13,17,11);body.Margin=new Padding(0);guide.Controls.Add(body);
-                body.Controls.Add(Caption(title,17,Ink,true),0,0);
-                body.Controls.Add(Caption(CapabilityGuide(desktopMode),10,Muted),0,1);
-                var buttons=controlsNeeded?Horizontal(-70,-30):Horizontal(-100);
-                var close=new Button{Text=controlsNeeded?"Close":"Got it",DialogResult=DialogResult.Cancel};StyleButton(close,!controlsNeeded);
-                if(controlsNeeded){
-                    var controls=new Button{Text="Connection settings",DialogResult=DialogResult.OK};StyleButton(controls,true);
-                    buttons.Controls.Add(controls,0,0);guide.AcceptButton=controls;
-                }else guide.AcceptButton=close;
-                buttons.Controls.Add(close,controlsNeeded?1:0,0);guide.CancelButton=close;body.Controls.Add(buttons,0,2);
-                if(darkPalette)Recolor(guide,false,true);
-                guide.HandleCreated+=delegate{TitleBar(guide);};
-                if(guide.ShowDialog(this)==DialogResult.OK)ShowPairing(session==null?(desktopMode?"desktop":"files"):"");
+            if(detailStatus!=null){
+                switch(activePage){
+                    case Page.Control: case Page.ScreenShare: detailStatus.Text=FeatureStatus(desktop.Checked);break;
+                    case Page.Files: detailStatus.Text=FeatureStatus(filesAccess.Checked);break;
+                    case Page.Transfers: detailStatus.Text=transferState.Text;break;
+                    case Page.Devices: detailStatus.Text="Laptop: "+laptopState.Text.TrimStart(' ','·','●')+"   |   Phone: "+phoneState.Text.TrimStart(' ','·','●');break;
+                    case Page.Settings: detailStatus.Text="Current appearance: "+appearance;break;
+                }
+            }
+            if(detailDisconnect!=null)detailDisconnect.Enabled=session!=null;
+            if(detailTransfers!=null){
+                detailTransfers.BeginUpdate();detailTransfers.Items.Clear();
+                foreach(var entry in transferList.Items)detailTransfers.Items.Add(entry);
+                detailTransfers.EndUpdate();
             }
         }
+        private static Button PageAction(TableLayoutPanel parent,int column,string label,Action action,bool primary=false)
+        {
+            var button=new Button{Text=label,Name=label};
+            StyleButton(button,primary);button.Margin=new Padding(0,2,10,2);
+            button.Click+=delegate{action();};parent.Controls.Add(button,column,0);return button;
+        }
+        private void OpenWindowsExplorer()
+        {
+            try{
+                Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe")){UseShellExecute=true});
+            }catch(Exception){
+                MessageBox.Show(this,"Windows File Explorer could not be opened.","FRIDAY",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+        }
+        private void OpenPage(Page page)
+        {
+            activePage=page;detailStatus=null;detailTransfers=null;detailDisconnect=null;
+            foreach(var entry in pageButtons){
+                bool selected=entry.Key==page||(entry.Key==Page.Control&&page==Page.ScreenShare);
+                entry.Value.BackColor=Shade(selected?Pale:Color.FromArgb(238,237,251));
+                entry.Value.ForeColor=Shade(selected?Accent:Ink);
+                entry.Value.AccessibleDescription=selected?"Current page":"";
+            }
+            if(detail!=null){pageHost.Controls.Remove(detail);detail.Dispose();detail=null;}
+            pageHost.AutoScrollPosition=Point.Empty;dashboard.Visible=page==Page.Dashboard;
+            if(page==Page.Dashboard)return;
+            var region=new Panel{Dock=DockStyle.Fill,Padding=new Padding(20,17,17,15),BackColor=Canvas,Name="Page"+page};
+            detail=region;
+            var layout=Stack(new TableLayoutPanel(),124,0);layout.BackColor=Canvas;region.Controls.Add(layout);
+            var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
+            var heading=Stack(new TableLayoutPanel(),24,43,0);heading.BackColor=Color.Transparent;
+            var tile=Card(34,34,60,44,0);tile.Margin=new Padding(0);
+            var actions=Horizontal(-50,-50);actions.BackColor=Color.Transparent;tile.Controls.Add(actions,0,3);
+            string title, subtitle, topic, description;
+            switch(page){
+                case Page.Control:
+                    title="Remote Control";subtitle="Use your Android phone as a touchpad and keyboard for this laptop.";
+                    topic="Touch and keyboard";description="On the paired phone, open Remote control, start Live Desktop, and enable Touch Control. Windows cannot control the phone from this page.";
+                    PageAction(actions,0,"Desktop connection controls",()=>ShowPairing("desktop"),true);
+                    PageAction(actions,1,"Go to Screen Share",()=>OpenPage(Page.ScreenShare));break;
+                case Page.ScreenShare:
+                    title="Screen Share";subtitle="View this Windows screen on your paired phone.";
+                    topic="Live desktop view";description="Open Live Desktop on the phone. Leave Touch Control off to view the screen without sending input.";
+                    PageAction(actions,0,"Screen sharing controls",()=>ShowPairing("desktop"),true);
+                    PageAction(actions,1,"Go to Remote Control",()=>OpenPage(Page.Control));break;
+                case Page.Files:
+                    title="File Explorer";subtitle="Open files locally or make this laptop available to your paired phone.";
+                    topic="Laptop file access";description="Open Windows File Explorer to browse on this laptop. To browse from Android, start a connection with file access enabled and open File Explorer on the phone.";
+                    PageAction(actions,0,"Open Windows File Explorer",OpenWindowsExplorer,true);
+                    PageAction(actions,1,"File access controls",()=>ShowPairing("files"));break;
+                case Page.Transfers:
+                    title="Transfers";subtitle="See completed uploads and downloads for the current connection.";
+                    topic="Recent transfers";description="Start uploads or downloads from File Explorer on your paired phone. Completed transfers appear here as they finish.";
+                    PageAction(actions,0,"Go to File Explorer",()=>OpenPage(Page.Files),true);
+                    detailTransfers=new ListBox{Dock=DockStyle.Fill,ForeColor=Ink,BackColor=PanelColor,BorderStyle=BorderStyle.None,AccessibleName="Completed transfers"};
+                    tile.Controls.Add(detailTransfers,0,4);break;
+                case Page.Devices:
+                    title="Connected Devices";subtitle="Check your Windows laptop and Android phone.";
+                    topic="This laptop and phone";description="Pair over the same trusted Wi-Fi. Stop the connection to invalidate the existing pairing code and remove access.";
+                    PageAction(actions,0,"Pair or manage connection",()=>ShowPairing(""),true);
+                    detailDisconnect=PageAction(actions,1,"Stop connection",()=>StopSession("Connection stopped. The old pairing code is invalid."));
+                    break;
+                default:
+                    title="Settings";subtitle="Manage FRIDAY's appearance and connection settings.";
+                    topic="Appearance";description="Choose a theme without disconnecting your phone.";
+                    var theme=Horizontal(-34,-33,-33);theme.BackColor=Color.Transparent;tile.Controls.Remove(actions);actions.Dispose();tile.Controls.Add(theme,0,3);
+                    PageAction(theme,0,"Follow System",()=>ChangeAppearance(Appearance.System));
+                    PageAction(theme,1,"Light",()=>ChangeAppearance(Appearance.Light));
+                    PageAction(theme,2,"Dark",()=>ChangeAppearance(Appearance.Dark));
+                    var extra=Stack(new TableLayoutPanel(),44,0);extra.BackColor=Color.Transparent;
+                    var connection=Horizontal(-50,-50);connection.BackColor=Color.Transparent;extra.Controls.Add(connection,0,0);
+                    PageAction(connection,0,"Connection settings",()=>ShowPairing(""),true);tile.Controls.Add(extra,0,4);break;
+            }
+            heading.Controls.Add(Caption("FRIDAY",9,Accent,true),0,0);
+            var titleLabel=Caption(title,26,Ink,true);titleLabel.Name="PageTitle";heading.Controls.Add(titleLabel,0,1);
+            heading.Controls.Add(Caption(subtitle,10,Muted),0,2);hero.Controls.Add(heading);layout.Controls.Add(hero,0,0);
+            tile.Controls.Add(Caption(topic,17,Ink,true),0,0);
+            detailStatus=Caption("",11,Accent,true);tile.Controls.Add(detailStatus,0,1);
+            tile.Controls.Add(Caption(description,10,Muted),0,2);layout.Controls.Add(tile,0,1);
+            if(darkPalette)Recolor(region,false,true);
+            pageHost.Controls.Add(region);region.BringToFront();RefreshPage();
+        }
+
         private void ShowPairing(string purpose)
         {
-            if(purpose=="desktop"&&desktop.Enabled)desktop.Checked=true;
-            if(purpose=="files"&&filesAccess.Enabled)filesAccess.Checked=true;
             if(!pairWindow.Visible)pairWindow.Show(this);
             else pairWindow.Activate();
             if(purpose=="desktop")desktop.Focus();else if(purpose=="files")filesAccess.Focus();
@@ -429,7 +506,7 @@ namespace JarvisLink
             brand.Controls.Add(word,1,0);rail.Controls.Add(brand,0,0);
             var scroller=new Panel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
             var main=Stack(new TableLayoutPanel(),153,120,45,86,0);main.Padding=new Padding(20,17,17,15);
-            main.MinimumSize=new Size(740,625);main.BackColor=Canvas;scroller.Controls.Add(main);
+            main.MinimumSize=new Size(740,625);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
             var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
             var heroGrid=Horizontal(-100,173);var heroCopy=Stack(new TableLayoutPanel(),27,54,29,0);heroCopy.BackColor=Color.Transparent;
             heroCopy.Controls.Add(Caption("FRIDAY  •  DEVICE DASHBOARD",9,Accent,true),0,0);
@@ -446,10 +523,10 @@ namespace JarvisLink
             devices.Controls.Add(second,2,0);main.Controls.Add(devices,0,1);
             main.Controls.Add(Caption("Quick Actions",17,Ink,true),0,2);
             var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,-9,12);
-            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>ShowCapability(true)),0,0);
-            tiles.Controls.Add(Tile("folder","Browse Files","Enable laptop file access",()=>ShowCapability(false)),1,0);
-            tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();}),2,0);
-            tiles.Controls.Add(Tile("screen","Screen Share","Pair and view the desktop",()=>ShowCapability(true)),3,0);
+            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>OpenPage(Page.Control)),0,0);
+            tiles.Controls.Add(Tile("folder","Browse Files","Open File Explorer",()=>OpenPage(Page.Files)),1,0);
+            tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>OpenPage(Page.Transfers)),2,0);
+            tiles.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare)),3,0);
             main.Controls.Add(tiles,0,3);
             var lower=Horizontal(-52,14,-48);
             var transfers=Card(35,26,0);transfers.Margin=new Padding(0);
@@ -464,23 +541,22 @@ namespace JarvisLink
             var revoke=new Button{Text="Open connection controls"};StyleButton(revoke,false);revoke.Click+=delegate{ShowPairing("");};
             var bottom=Stack(new TableLayoutPanel(),38,0);bottom.BackColor=Color.Transparent;bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,3);
             lower.Controls.Add(state,2,0);main.Controls.Add(lower,0,4);
-            Action<string,int,Action> nav=(name,row,action)=>{
-                var n=new Button{Text=name,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(12,0,0,0)};
+            Action<string,int,Page> nav=(name,row,page)=>{
+                var n=new Button{Text=name,Name="Nav"+page,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(12,0,0,0)};
                 StyleButton(n,false);n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;
-                n.Click+=delegate{if(row==6)settingsMenu.Show(n,new Point(0,n.Height));else action();};rail.Controls.Add(n,0,row);
+                n.Click+=delegate{OpenPage(page);};pageButtons.Add(page,n);rail.Controls.Add(n,0,row);
             };
-            nav("⌂   Dashboard",1,()=>{scroller.ScrollControlIntoView(hero);});
-            nav("▣   Control",2,()=>ShowCapability(true));nav("▤   Files",3,()=>ShowCapability(false));
-            nav("⇅   Transfer",4,()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();});
-            nav("▣   Devices",5,()=>{scroller.ScrollControlIntoView(devices);devices.Select();});
-            nav("⚙   Settings",6,()=>ShowPairing(""));
+            nav("⌂   Dashboard",1,Page.Dashboard);
+            nav("▣   Control",2,Page.Control);
+            nav("▤   Files",3,Page.Files);
+            nav("⇅   Transfer",4,Page.Transfers);
+            nav("▣   Devices",5,Page.Devices);
+            nav("⚙   Settings",6,Page.Settings);
+            status.TextChanged+=delegate{RefreshPage();};
             var footer=Caption("LOCAL NETWORK ONLY"+Environment.NewLine+"Sharing requires approval",9,Muted,true);rail.Controls.Add(footer,0,8);
             var trayShow=new ToolStripMenuItem("Open FRIDAY");trayShow.Click+=delegate{ShowWindow();};
             trayStop.Click+=delegate{StopSession("Connection stopped from the tray.");};
             var trayQuit=new ToolStripMenuItem("Quit FRIDAY");trayQuit.Click+=delegate{exiting=true;Close();};
-            var connectionSettings=new ToolStripMenuItem("Connection settings");connectionSettings.Click+=delegate{ShowPairing("");};
-            var settingsAppearance=new ToolStripMenuItem("Appearance");AddAppearanceChoices(settingsAppearance.DropDownItems);
-            settingsMenu.Items.AddRange(new ToolStripItem[]{connectionSettings,settingsAppearance});
             var trayAppearance=new ToolStripMenuItem("Appearance");AddAppearanceChoices(trayAppearance.DropDownItems);
             trayMenu.Items.AddRange(new ToolStripItem[]{trayShow,trayStop,trayAppearance,new ToolStripSeparator(),trayQuit});
             tray.Icon=Icon;tray.ContextMenuStrip=trayMenu;tray.Text="FRIDAY (stopped)";tray.Visible=true;
@@ -617,7 +693,7 @@ namespace JarvisLink
                     string size=bytes<1024?bytes+" B":bytes<1048576?(bytes/1024d).ToString("0.0")+" KB":(bytes/1048576d).ToString("0.0")+" MB";
                     transferList.Items.Insert(0,DateTime.Now.ToString("HH:mm")+"   "+direction+"   "+size);
                     if(transferList.Items.Count>30)transferList.Items.RemoveAt(30);
-                    transferState.Text="Shown for this session: "+transferList.Items.Count;
+                    transferState.Text="Shown for this session: "+transferList.Items.Count;RefreshPage();
                 }
                 return;
             }
@@ -730,7 +806,7 @@ namespace JarvisLink
         private void OnClosing(object sender, FormClosingEventArgs e)
         {
             if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true; Hide(); return;}
-            SystemEvents.UserPreferenceChanged-=OnWindowsAppearanceChanged; HandleCreated-=darkHandle;settingsMenu.Dispose();
+            SystemEvents.UserPreferenceChanged-=OnWindowsAppearanceChanged; HandleCreated-=darkHandle;
             StopSession("Connection stopped."); if(pairWindow!=null)pairWindow.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
         }
 
