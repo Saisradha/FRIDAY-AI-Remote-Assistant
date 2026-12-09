@@ -15,10 +15,10 @@ namespace JarvisLink
 {
     internal sealed class ControlWindow : Form
     {
-        private static readonly Color Ink = Color.FromArgb(226, 239, 254);
-        private static readonly Color PanelColor = Color.FromArgb(23, 44, 63);
-        private static readonly Color Muted = Color.FromArgb(158, 183, 209);
-        private static readonly Color Mint = Color.FromArgb(78, 225, 236);
+        private static readonly Color Ink = Color.FromArgb(22, 22, 49);
+        private static readonly Color PanelColor = Color.FromArgb(252, 251, 255);
+        private static readonly Color Muted = Color.FromArgb(88, 87, 119);
+        private static readonly Color Mint = Color.FromArgb(88, 56, 217);
 
         private readonly ComboBox networks = new ComboBox();
         private readonly CheckBox desktop = new CheckBox();
@@ -64,7 +64,7 @@ namespace JarvisLink
             }
         }
 
-        private static readonly Color Canvas=Color.FromArgb(10,18,32);
+        private static readonly Color Canvas=Color.FromArgb(245,244,252);
         private sealed class RoundedCard:TableLayoutPanel
         {
             protected override void OnPaintBackground(PaintEventArgs e)
@@ -75,8 +75,8 @@ namespace JarvisLink
                 using(var p=new GraphicsPath()){
                     p.AddArc(0,0,r,r,180,90);p.AddArc(Width-1-r,0,r,r,270,90);
                     p.AddArc(Width-1-r,Height-1-r,r,r,0,90);p.AddArc(0,Height-1-r,r,r,90,90);
-                    p.CloseFigure();using(var fill=new SolidBrush(Color.FromArgb(15,29,46)))e.Graphics.FillPath(fill,p);
-                    using(var pen=new Pen(Color.FromArgb(28,59,78)))e.Graphics.DrawPath(pen,p);
+                    p.CloseFigure();using(var fill=new SolidBrush(PanelColor))e.Graphics.FillPath(fill,p);
+                    using(var pen=new Pen(Edge))e.Graphics.DrawPath(pen,p);
                 }
             }
         }
@@ -106,107 +106,236 @@ namespace JarvisLink
             var t=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0)};
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,a));t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,b));return t;
         }
+        private Form pairWindow;
+        private static readonly Color Accent=Color.FromArgb(87,57,226);
+        private static readonly Color Pale=Color.FromArgb(237,232,255);
+        private static readonly Color Edge=Color.FromArgb(218,218,241);
+
+        private static GraphicsPath Curve(Rectangle area,int radius)
+        {
+            int d=Math.Min(radius*2,Math.Min(area.Width,area.Height));
+            var p=new GraphicsPath();
+            if(d<2){p.AddRectangle(area);return p;}
+            float x=area.X,y=area.Y,w=area.Width,h=area.Height;
+            p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);
+            p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();
+            return p;
+        }
+        private sealed class HeroCanvas : Panel
+        {
+            protected override void OnPaintBackground(PaintEventArgs e)
+            {
+                if(Width<4||Height<4)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                var rect=new Rectangle(0,0,Width-1,Height-1);
+                using(var bounds=Curve(rect,22))
+                using(var blend=new LinearGradientBrush(rect,Color.FromArgb(252,251,255),Color.FromArgb(226,222,255),15f))
+                using(var outline=new Pen(Color.White)){
+                    g.Clear(Canvas);g.FillPath(blend,bounds);
+                    var state=g.Save();g.SetClip(bounds);
+                    for(int i=0;i<3;i++){
+                        float y=30+i*20;
+                        using(var wave=new GraphicsPath())
+                        using(var ink=new SolidBrush(Color.FromArgb(24+i*8,144,123,238))){
+                            wave.StartFigure();wave.AddBezier(Width*.43f,Height+10,Width*.63f,-54,Width*.72f,Height*.97f,Width+10,y-53);
+                            wave.AddLine(Width+10,y-53,Width+10,Height+10);wave.CloseFigure();g.FillPath(ink,wave);
+                        }
+                    }
+                    g.Restore(state);g.DrawPath(outline,bounds);
+                }
+            }
+        }
+        private sealed class Glyph:Control
+        {
+            private readonly string type;
+            public Glyph(string name){type=name;Dock=DockStyle.Fill;Margin=new Padding(0);SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
+            protected override void OnPaint(PaintEventArgs e){
+                Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                float k=Math.Min(Width/144f,Height/106f);if(k<=0)return;
+                g.TranslateTransform((Width-144*k)/2f,(Height-106*k)/2f);g.ScaleTransform(k,k);
+                if(type=="laptop"||type=="phone"){
+                    bool phone=type=="phone";var edge=phone?new Rectangle(47,6,50,92):new Rectangle(12,13,120,70);
+                    using(var frameBrush=new SolidBrush(Color.FromArgb(30,26,59)))using(var rim=Curve(edge,phone?9:6))g.FillPath(frameBrush,rim);
+                    var screen=Rectangle.Inflate(edge,-5,-5);
+                    using(var inner=Curve(screen,phone?6:3))
+                    using(var grad=new LinearGradientBrush(screen,Color.FromArgb(195,181,249),Color.FromArgb(61,35,188),147f)){
+                        g.FillPath(grad,inner);
+                        using(var wave=new GraphicsPath())
+                        using(var paint=new SolidBrush(Color.FromArgb(115,117,93,247))){
+                            wave.AddBezier(screen.Left,screen.Bottom-14,screen.Left+screen.Width*.46f,screen.Top+9,screen.Right-14,screen.Bottom+4,screen.Right,screen.Top+screen.Height*.33f);
+                            wave.AddLine(screen.Right,screen.Top+screen.Height*.33f,screen.Right,screen.Bottom);wave.CloseFigure();
+                            var clip=g.Save();g.SetClip(inner);g.FillPath(paint,wave);g.Restore(clip);
+                        }
+                    }
+                    if(!phone){
+                        using(var metal=new LinearGradientBrush(new Rectangle(3,83,138,10),Color.FromArgb(157,155,184),Color.FromArgb(49,44,76),90))
+                        using(var foot=Curve(new Rectangle(3,83,138,9),4))g.FillPath(metal,foot);
+                    } else{
+                        using(var b=new SolidBrush(Color.FromArgb(31,22,53)))
+                        using(var notch=Curve(new Rectangle(60,9,24,6),3))g.FillPath(b,notch);
+                    }
+                    return;
+                }
+                using(var bg=Curve(new Rectangle(21,2,102,102),27))
+                using(var brush=new LinearGradientBrush(new Rectangle(21,2,102,102),type=="logo"?Color.FromArgb(108,74,245):Color.FromArgb(237,231,255),type=="logo"?Color.FromArgb(66,40,207):Color.FromArgb(221,214,253),40f))
+                using(var pen=new Pen(type=="logo"?Color.White:Accent,6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                    g.FillPath(brush,bg);
+                    if(type=="logo"){g.DrawBeziers(pen,new[]{new Point(42,55),new Point(55,53),new Point(60,75),new Point(72,54),new Point(80,37),new Point(87,55),new Point(103,50)});}
+                    else if(type=="folder"){g.DrawLines(pen,new[]{new Point(42,71),new Point(42,43),new Point(61,43),new Point(68,50),new Point(101,50),new Point(101,71),new Point(42,71)});}
+                    else if(type=="transfer"){g.DrawLines(pen,new[]{new Point(54,65),new Point(54,39),new Point(44,48),new Point(54,39),new Point(64,48)});g.DrawLines(pen,new[]{new Point(90,39),new Point(90,65),new Point(80,56),new Point(90,65),new Point(100,56)});}
+                    else {g.DrawRectangle(pen,42,35,60,38);g.DrawLine(pen,72,74,72,83);g.DrawLine(pen,62,83,82,83);}
+                }
+            }
+        }
+
+        private static TableLayoutPanel Horizontal(params int[] widths)
+        {
+            var t=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=widths.Length,RowCount=1,Margin=new Padding(0),BackColor=Color.Transparent};
+            foreach(int n in widths)t.ColumnStyles.Add(new ColumnStyle(n<0?SizeType.Percent:SizeType.Absolute,Math.Abs(n)));
+            return t;
+        }
+        private RoundedCard DeviceCard(string kind,string title,string desc,Label deviceStatus)
+        {
+            var frame=new RoundedCard{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Padding=new Padding(11,8,13,8),Margin=new Padding(0)};
+            frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            frame.Controls.Add(new Glyph(kind),0,0);
+            var words=Stack(new TableLayoutPanel(),34,24,24,0);words.BackColor=Color.Transparent;words.Padding=new Padding(5,10,0,0);
+            words.Controls.Add(Caption(title,17,Ink,true),0,0);State(words,deviceStatus,1,kind=="laptop"?"This device • Sharing off":"Not paired");
+            words.Controls.Add(Caption(desc,10,Muted),0,2);
+            frame.Controls.Add(words,1,0);return frame;
+        }
+        private Control Tile(string icon,string name,string detail,Action action)
+        {
+            var card=new RoundedCard{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0,0,9,0),Padding=new Padding(8,7,8,7)};
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,53));card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            var art=new Glyph(icon);card.Controls.Add(art,0,0);
+            var b=new Button{Text=name+"  ›"+Environment.NewLine+detail,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(4,0,0,0)};
+            b.AccessibleName=name;StyleButton(b,false);b.BackColor=PanelColor;b.ForeColor=Ink;b.Click+=delegate{action();};
+            art.Cursor=Cursors.Hand;art.Click+=delegate{action();};card.Controls.Add(b,1,0);return card;
+        }
+        private void ShowPairing(string purpose)
+        {
+            if(purpose=="desktop"&&desktop.Enabled)desktop.Checked=true;
+            if(purpose=="files"&&filesAccess.Enabled)filesAccess.Checked=true;
+            if(!pairWindow.Visible)pairWindow.Show(this);
+            else pairWindow.Activate();
+            if(purpose=="desktop")desktop.Focus();else if(purpose=="files")filesAccess.Focus();
+        }
+        private void BuildPairing()
+        {
+            pairWindow=new Form{Text="FRIDAY • Pair a phone",StartPosition=FormStartPosition.CenterParent,Size=new Size(455,665),
+                MinimumSize=new Size(405,610),BackColor=Canvas,Font=Font,ShowInTaskbar=false,Icon=Icon};
+            pairWindow.FormClosing+=delegate(object s,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true;pairWindow.Hide();}};
+            var connection=Card(35,27,42,59,1,0,31,38);connection.Padding=new Padding(18,12,18,12);connection.Margin=new Padding(0);content=connection;
+            pairWindow.Controls.Add(connection);
+            connection.Controls.Add(Caption("Connect your devices",19,Ink,true),0,0);
+            connection.Controls.Add(Caption("Pair securely on the same trusted Wi-Fi.",10,Muted),0,1);
+            var selects=Horizontal(-100,79);
+            networks.DropDownStyle=ComboBoxStyle.DropDownList;networks.Dock=DockStyle.Fill;networks.ForeColor=Ink;networks.BackColor=PanelColor;
+            networks.AccessibleName="Network adapter";networks.SelectedIndexChanged+=delegate{if(session==null)SetActive(false);};
+            refresh.Text="Refresh";StyleButton(refresh,false);refresh.Click+=delegate{if(session==null)LoadNetworks();};
+            selects.Controls.Add(networks,0,0);selects.Controls.Add(refresh,1,0);connection.Controls.Add(selects,0,2);
+            var grants=Stack(new TableLayoutPanel(),26,26);grants.BackColor=Color.Transparent;
+            desktop.Text="Allow screen viewing and touch";filesAccess.Text="Allow laptop file access and transfer";
+            foreach(var check in new[]{desktop,filesAccess}){check.Checked=false;check.Dock=DockStyle.Fill;check.ForeColor=Ink;check.BackColor=Color.Transparent;}
+            grants.Controls.Add(desktop,0,0);grants.Controls.Add(filesAccess,0,1);connection.Controls.Add(grants,0,3);
+            panel.Dock=DockStyle.Fill;panel.ColumnCount=2;panel.RowCount=2;panel.Margin=new Padding(0,0,0,3);
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,56));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,44));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));panel.RowStyles.Add(new RowStyle(SizeType.Absolute,37));
+            checkLabel.Dock=DockStyle.Fill;checkLabel.TextAlign=ContentAlignment.MiddleCenter;checkLabel.ForeColor=Accent;
+            checkLabel.AccessibleName="Compare the verification code on your phone";panel.Controls.Add(checkLabel,0,0);panel.SetColumnSpan(checkLabel,2);
+            allow.Text="Codes match. Allow";deny.Text="Deny";StyleButton(allow,true);StyleButton(deny,false);
+            allow.Click+=delegate{ReplyToPair(true);};deny.Click+=delegate{ReplyToPair(false);};
+            panel.Controls.Add(allow,0,1);panel.Controls.Add(deny,1,1);connection.Controls.Add(panel,0,4);panel.Visible=false;
+            var scan=Horizontal(-57,-43);qr.Dock=DockStyle.Fill;qr.SizeMode=PictureBoxSizeMode.Zoom;qr.Margin=new Padding(7);
+            qr.AccessibleName="Private pairing QR code";scan.Controls.Add(qr,0,0);
+            var code=Stack(new TableLayoutPanel(),36,36,0);code.BackColor=Color.Transparent;
+            code.Controls.Add(Caption("Six-character code",10,Muted,true),0,0);
+            shortCode.Dock=DockStyle.Fill;shortCode.Font=new Font("Consolas",14f);shortCode.ReadOnly=true;shortCode.BackColor=Pale;
+            shortCode.ForeColor=Ink;shortCode.TextAlign=HorizontalAlignment.Center;shortCode.AccessibleName="Manual pairing code";
+            code.Controls.Add(shortCode,0,1);code.Controls.Add(Caption("Start a connection to generate a code.",9,Muted),0,2);
+            scan.Controls.Add(code,1,0);connection.Controls.Add(scan,0,5);
+            State(connection,status,6,"Select your network, then start.");status.AccessibleName="Connection status";
+            var actions=Horizontal(-50,-50);start.Text="Start connection";stop.Text="Stop connection";StyleButton(start,true);StyleButton(stop,false);
+            start.Click+=delegate{StartSession();};stop.Click+=delegate{StopSession("Connection stopped. The old pairing code is invalid.");};
+            actions.Controls.Add(start,0,0);actions.Controls.Add(stop,1,0);connection.Controls.Add(actions,0,7);
+        }
         public ControlWindow()
         {
             Text="FRIDAY - AI Remote assistant";Icon=SystemIcons.Application;StartPosition=FormStartPosition.CenterScreen;
             BackColor=Canvas;ForeColor=Ink;Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;
-            ClientSize=new Size(1090,748);MinimumSize=new Size(890,710);
-            var shell=Twin(17,83);Controls.Add(shell);
-            var rail=Stack(new TableLayoutPanel(),85,42,42,42,42,0,46,34);rail.BackColor=Color.FromArgb(11,23,39);rail.Padding=new Padding(12,12,12,11);
-            shell.Controls.Add(rail,0,0);
-            rail.Controls.Add(Caption("FRIDAY\nAI REMOTE ASSISTANT",12,Mint,true),0,0);
-            var page=new Panel {Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0)};shell.Controls.Add(page,1,0);
-            var main=Stack(new TableLayoutPanel(),111,106,0);main.Padding=new Padding(17,15,7,0);
-            main.MinimumSize=new Size(680,650);page.Controls.Add(main);
-            var banner = new Banner { Dock=DockStyle.Fill, Margin=new Padding(0,0,10,12) };
-            var titles=Stack(new TableLayoutPanel(),24,41,25);titles.Padding=new Padding(17,5,12,0);titles.BackColor=Color.Transparent;
-            titles.Controls.Add(Caption("FRIDAY  /  CONNECTION HUB",9,Color.White,true),0,0);
-            titles.Controls.Add(Caption("Your Devices, Connected",24,Color.White,true),0,1);
-            titles.Controls.Add(Caption("Pair for a private session on a trusted network.",10,Color.White),0,2);
-            banner.Controls.Add(titles);main.Controls.Add(banner,0,0);
-            var devices=Twin(50,50);var laptop=Card(22,23,0);var phone=Card(22,23,0);
-            laptop.Controls.Add(Caption("MY LAPTOP",9,Mint,true),0,0);laptop.Controls.Add(Caption("Windows desktop",13,Ink,true),0,1);
-            phone.Controls.Add(Caption("MY PHONE",9,Mint,true),0,0);phone.Controls.Add(Caption("Android controller",13,Ink,true),0,1);
-            State(laptop,laptopState,2,"Session stopped");State(phone,phoneState,2,"Not paired");
-            devices.Controls.Add(laptop,0,0);devices.Controls.Add(phone,1,0);main.Controls.Add(devices,0,1);
-
-            var lower=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=new Padding(0)};
-            lower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,34));lower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,29));
-            lower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));
-            var sections=Stack(new TableLayoutPanel(),237,0);lower.Controls.Add(sections,0,0);main.Controls.Add(lower,0,2);
-            var storage=Card(30,48,50,32,0);lower.Controls.Add(storage,1,0);
-            storage.Controls.Add(Caption("Laptop storage",13,Ink,true),0,0);
-            storage.Controls.Add(Caption("Use Files on the paired phone to browse and transfer laptop files.",9,Muted),0,1);
-            var enableFiles=new Button {Text="Select file access"};StyleButton(enableFiles,false);
-            enableFiles.Click+=delegate{
-                if(!filesAccess.Enabled){status.Text="Stop the session to change file permissions.";return;}
-                filesAccess.Checked=true;filesAccess.Focus();
+            ClientSize=new Size(1220,733);MinimumSize=new Size(977,691);
+            BuildPairing();
+            var shell=Horizontal(194,-100);Controls.Add(shell);
+            var rail=Stack(new TableLayoutPanel(),85,49,49,49,49,49,49,0,69);rail.Padding=new Padding(13,11,13,11);
+            rail.BackColor=Color.FromArgb(238,237,251);shell.Controls.Add(rail,0,0);
+            var brand=Horizontal(53,-100);brand.Controls.Add(new Glyph("logo"),0,0);
+            var word=Stack(new TableLayoutPanel(),40,26,0);word.BackColor=Color.Transparent;word.Padding=new Padding(7,10,0,0);
+            word.Controls.Add(Caption("FRIDAY",16.5f,Ink,true),0,0);word.Controls.Add(Caption("Control · Access · Share",7.5f,Muted),0,1);
+            brand.Controls.Add(word,1,0);rail.Controls.Add(brand,0,0);
+            var scroller=new Panel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
+            var main=Stack(new TableLayoutPanel(),153,120,45,86,0);main.Padding=new Padding(20,17,17,15);
+            main.MinimumSize=new Size(740,625);main.BackColor=Canvas;scroller.Controls.Add(main);
+            var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
+            var heroGrid=Horizontal(-100,173);var heroCopy=Stack(new TableLayoutPanel(),27,54,29,0);heroCopy.BackColor=Color.Transparent;
+            heroCopy.Controls.Add(Caption("FRIDAY  •  DEVICE DASHBOARD",9,Accent,true),0,0);
+            heroCopy.Controls.Add(Caption("Your Devices, Connected",28,Ink,true),0,1);
+            heroCopy.Controls.Add(Caption("Control, access, and share files between your laptop and phone.",10,Muted),0,2);
+            heroGrid.Controls.Add(heroCopy,0,0);var pairCol=Stack(new TableLayoutPanel(),28,42,0);pairCol.BackColor=Color.Transparent;
+            var pair=new Button{Text="+   Pair New Device"};StyleButton(pair,true);pair.Click+=delegate{ShowPairing("");};
+            pairCol.Controls.Add(pair,0,1);heroGrid.Controls.Add(pairCol,1,0);hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
+            var devices=Horizontal(-50,52,-50);devices.Margin=new Padding(0,1,0,4);
+            var first=DeviceCard("laptop","My Laptop","Windows  •  This device",laptopState);
+            var second=DeviceCard("phone","My Phone","Android  •  FRIDAY app",phoneState);
+            devices.Controls.Add(first,0,0);
+            var join=Caption("⇄",19,Accent,true);join.TextAlign=ContentAlignment.MiddleCenter;devices.Controls.Add(join,1,0);
+            devices.Controls.Add(second,2,0);main.Controls.Add(devices,0,1);
+            main.Controls.Add(Caption("Quick Actions",17,Ink,true),0,2);
+            var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,-9,12);
+            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>ShowPairing("desktop")),0,0);
+            tiles.Controls.Add(Tile("folder","Browse Files","Enable laptop file access",()=>ShowPairing("files")),1,0);
+            tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();}),2,0);
+            tiles.Controls.Add(Tile("screen","Screen Share","Pair and view the desktop",()=>ShowPairing("desktop")),3,0);
+            main.Controls.Add(tiles,0,3);
+            var lower=Horizontal(-52,14,-48);
+            var transfers=Card(35,26,0);transfers.Margin=new Padding(0);
+            transfers.Controls.Add(Caption("Recent Transfers",16,Ink,true),0,0);State(transfers,transferState,1,"No transfers in this session");
+            transferList.Dock=DockStyle.Fill;transferList.BorderStyle=BorderStyle.None;transferList.ForeColor=Ink;transferList.BackColor=PanelColor;
+            transferList.IntegralHeight=false;transferList.AccessibleName="Recent transfers";transfers.Controls.Add(transferList,0,2);
+            lower.Controls.Add(transfers,0,0);
+            var state=Card(35,30,32,0);state.Margin=new Padding(0);
+            state.Controls.Add(Caption("Connection Status",16,Ink,true),0,0);
+            var summary=Caption("Sharing is off",11,Accent,true);status.TextChanged+=delegate{summary.Text=status.Text;};state.Controls.Add(summary,0,1);
+            state.Controls.Add(Caption("Private pairing · Trusted local network",10,Muted),0,2);
+            var revoke=new Button{Text="Open connection controls"};StyleButton(revoke,false);revoke.Click+=delegate{ShowPairing("");};
+            var bottom=Stack(new TableLayoutPanel(),38,0);bottom.BackColor=Color.Transparent;bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,3);
+            lower.Controls.Add(state,2,0);main.Controls.Add(lower,0,4);
+            Action<string,int,Action> nav=(name,row,action)=>{
+                var n=new Button{Text=name,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(12,0,0,0)};
+                StyleButton(n,false);n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;
+                n.Click+=delegate{action();};rail.Controls.Add(n,0,row);
             };
-            storage.Controls.Add(enableFiles,0,2);
-            storage.Controls.Add(Caption("Mobile storage",13,Ink,true),0,3);
-            storage.Controls.Add(Caption("Choose files on your phone for upload. This desktop app does not browse phone storage.",9,Muted),0,4);
-            var quick=Card(28,24,38,30,30,42,0);sections.Controls.Add(quick,0,0);
-            quick.Controls.Add(Caption("Quick actions",14,Ink,true),0,0);
-            quick.Controls.Add(Caption("Trusted Wi-Fi or Ethernet",10,Muted),0,1);
-            var select=Twin(79,21);
-            networks.DropDownStyle=ComboBoxStyle.DropDownList;networks.Dock=DockStyle.Fill;networks.ForeColor=Ink;networks.BackColor=PanelColor;
-            networks.AccessibleName="Network adapter";networks.SelectedIndexChanged+=delegate{if(session==null)SetActive(false);};
-            refresh.Text="Refresh";StyleButton(refresh,false);refresh.Click+=delegate{if(session==null)LoadNetworks();};
-            select.Controls.Add(networks,0,0);select.Controls.Add(refresh,1,0);quick.Controls.Add(select,0,2);
-            desktop.Text="Allow live desktop and input";filesAccess.Text="Allow laptop file access and transfers";
-            foreach(var check in new[]{desktop,filesAccess}){check.Checked=false;check.Dock=DockStyle.Fill;check.ForeColor=Ink;check.BackColor=Color.Transparent;}
-            quick.Controls.Add(desktop,0,3);quick.Controls.Add(filesAccess,0,4);
-            var actions=Twin(50,50);start.Text="Start connection";stop.Text="Stop connection";StyleButton(start,true);StyleButton(stop,false);
-            start.Click+=delegate{StartSession();};stop.Click+=delegate{StopSession("Connection stopped. The old pairing code is invalid.");};
-            actions.Controls.Add(start,0,0);actions.Controls.Add(stop,1,0);quick.Controls.Add(actions,0,5);
-            var transfers=Card(26,27,0);sections.Controls.Add(transfers,0,1);transfers.Controls.Add(Caption("Recent transfers",14,Ink,true),0,0);
-            State(transfers,transferState,1,"No transfers in this session");
-            transferList.Dock=DockStyle.Fill;transferList.BorderStyle=BorderStyle.None;transferList.ForeColor=Ink;transferList.BackColor=Color.FromArgb(15,29,46);
-            transferList.IntegralHeight=false;transferList.AccessibleName="Completed transfers";transfers.Controls.Add(transferList,0,2);
-
-            var connection=Card(29,46,0,63,1,30);content=connection;lower.Controls.Add(connection,2,0);
-            connection.Controls.Add(Caption("Connection status",14,Ink,true),0,0);State(connection,status,1,"Select your network, then start.");
-            status.AccessibleName="Connection status";
-            qr.Dock=DockStyle.Fill;qr.SizeMode=PictureBoxSizeMode.Zoom;qr.Margin=new Padding(5,0,5,5);qr.AccessibleName="Private pairing QR code";
-            connection.Controls.Add(qr,0,2);var manual=Stack(new TableLayoutPanel(),23,0);
-            manual.Controls.Add(Caption("Manual pairing code",10,Muted),0,0);
-            shortCode.Dock=DockStyle.Fill;shortCode.Font=new Font("Consolas",14f);shortCode.ReadOnly=true;shortCode.BackColor=PanelColor;
-            shortCode.ForeColor=Ink;shortCode.TextAlign=HorizontalAlignment.Center;shortCode.AccessibleName="Manual pairing code";
-            manual.Controls.Add(shortCode,0,1);connection.Controls.Add(manual,0,3);
-            panel.Dock=DockStyle.Fill;panel.ColumnCount=2;panel.RowCount=2;panel.Margin=new Padding(0,0,0,3);
-            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
-            checkLabel.Dock=DockStyle.Fill;checkLabel.TextAlign=ContentAlignment.MiddleCenter;checkLabel.ForeColor=Mint;
-            checkLabel.AccessibleName="Compare the verification code on your phone";
-            panel.Controls.Add(checkLabel,0,0);panel.SetColumnSpan(checkLabel,2);
-            allow.Text="Codes match. Allow";deny.Text="Deny";StyleButton(allow,true);StyleButton(deny,false);
-            allow.Click+=delegate{ReplyToPair(true);};deny.Click+=delegate{ReplyToPair(false);};
-            panel.Controls.Add(allow,0,1);panel.Controls.Add(deny,1,1);connection.Controls.Add(panel,0,4);panel.Visible=false;
-            var fold=new LinkLabel{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Text="Minimize to tray",LinkColor=Mint};
-            fold.LinkClicked+=delegate{Hide();};connection.Controls.Add(fold,0,5);
-
-            Action<string,int,Control> nav=(title,row,target)=>{
-                var n=new Button{Text=title,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(7,0,0,0)};StyleButton(n,false);
-                if(row==1){n.FlatAppearance.BorderSize=1;n.FlatAppearance.BorderColor=Mint;n.ForeColor=Mint;}
-                n.Click+=delegate{page.ScrollControlIntoView(target);target.Select();};rail.Controls.Add(n,0,row);
-            };
-            nav("Dashboard",1,start);nav("My devices",2,shortCode);nav("File transfers",3,transferList);nav("Network settings",4,networks);
-            var hide=new Button{Text="Hide to tray"};StyleButton(hide,false);hide.Click+=delegate{Hide();};rail.Controls.Add(hide,0,6);
-            rail.Controls.Add(Caption("LOCAL NETWORK ONLY",8,Muted,true),0,7);
+            nav("⌂   Dashboard",1,()=>{scroller.ScrollControlIntoView(hero);});
+            nav("▣   Control",2,()=>ShowPairing("desktop"));nav("▤   Files",3,()=>ShowPairing("files"));
+            nav("⇅   Transfer",4,()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();});
+            nav("▣   Devices",5,()=>{scroller.ScrollControlIntoView(devices);ShowPairing("");});
+            nav("⚙   Settings",6,()=>ShowPairing(""));
+            var footer=Caption("LOCAL NETWORK ONLY"+Environment.NewLine+"Sharing requires approval",9,Muted,true);rail.Controls.Add(footer,0,8);
             var trayShow=new ToolStripMenuItem("Open FRIDAY");trayShow.Click+=delegate{ShowWindow();};
             trayStop.Click+=delegate{StopSession("Connection stopped from the tray.");};
             var trayQuit=new ToolStripMenuItem("Quit FRIDAY");trayQuit.Click+=delegate{exiting=true;Close();};
             trayMenu.Items.AddRange(new ToolStripItem[]{trayShow,trayStop,new ToolStripSeparator(),trayQuit});
             tray.Icon=Icon;tray.ContextMenuStrip=trayMenu;tray.Text="FRIDAY (stopped)";tray.Visible=true;
-            tray.DoubleClick+=delegate{ShowWindow();};tray.BalloonTipClicked+=delegate{if(pending!=null)ShowWindow();};
+            tray.DoubleClick+=delegate{ShowWindow();};tray.BalloonTipClicked+=delegate{if(pending!=null){ShowWindow();ShowPairing("");}};
             FormClosing+=OnClosing;Resize+=delegate{if(WindowState==FormWindowState.Minimized)Hide();};
             deadline.Interval=15000;deadline.Tick+=delegate{StopSession("Startup timed out. Check the network adapter and Node.js.");};
             LoadNetworks();
         }
+
         private static void StyleButton(Button b, bool primary)
         {
             b.Dock=DockStyle.Fill; b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=0;
-            b.BackColor=primary?Mint:PanelColor; b.ForeColor=primary?Color.FromArgb(7,24,36):Ink;
+            b.BackColor=primary?Accent:PanelColor; b.ForeColor=primary?Color.White:Ink; b.Cursor=Cursors.Hand;
             b.Font=new Font("Segoe UI",9f,FontStyle.Bold);
         }
         private static bool PrivateAddress(IPAddress a)
@@ -302,7 +431,7 @@ namespace JarvisLink
             if (session!=p || line.Length>13000) return;
             if(line=="PAIRED")
             {
-                paired=true;phoneState.ForeColor=Color.FromArgb(68,237,172);phoneState.Text="●  Paired to this session";status.Text="Phone paired. Connection active.";status.ForeColor=Mint;return;
+                paired=true;phoneState.ForeColor=Color.FromArgb(28,124,84);phoneState.Text="●  Paired to this session";status.Text="Phone paired. Connection active.";status.ForeColor=Mint;return;
             }
             else if(line.StartsWith("TRANSFER ",StringComparison.Ordinal))
             {
@@ -368,7 +497,7 @@ namespace JarvisLink
             if(receivedQr&&receivedCode)
             {
                 deadline.Stop();
-                laptopState.ForeColor=Color.FromArgb(68,237,172);laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text="Scan the QR or enter the private code.";
+                laptopState.ForeColor=Color.FromArgb(28,124,84);laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text="Scan the QR or enter the private code.";
                 status.ForeColor=Mint;
                 tray.Text=share?"FRIDAY (desktop active)":"FRIDAY (voice active)";
             }
@@ -427,7 +556,7 @@ namespace JarvisLink
         private void OnClosing(object sender, FormClosingEventArgs e)
         {
             if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true; Hide(); return;}
-            StopSession("Connection stopped."); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
+            StopSession("Connection stopped."); if(pairWindow!=null)pairWindow.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
         }
 
         [STAThread]
