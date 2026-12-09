@@ -8,6 +8,8 @@ The Windows host dispatches supported actions, talks to the desktop helper for c
 
 ## Proposed Remote Mode boundary
 
+The isolated Windows device-trust module tests owner approval, short-lived signed signaling challenges and revocation. It is in-memory, not connected to a network route, and is not a remote session implementation.
+
 Keep the LAN route independent of any internet service. Use a separate, authenticated signaling service for approved devices, and negotiate a mutually authenticated encrypted session for direct or relay transport. The existing LAN listener is not a public endpoint: do not port-forward it or remove its private-network checks. A numeric or short pairing code is not a standalone internet credential.
 
 Give each platform a protected per-install identity. Pairing, trusted-device revocation, permissions, session expiration and transport negotiation must be verified before files, screen input or voice commands are accepted remotely. Cross-network reconnects should reuse a valid device identity, not reuse an expired session credential.
