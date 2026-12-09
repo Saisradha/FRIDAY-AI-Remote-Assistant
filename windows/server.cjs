@@ -13,6 +13,8 @@ const {encode,makeDesktop}=require('./desktop.cjs');
 const {consoleQR,matrix}=require('./pair-qr.cjs');
 const {credentials}=require('./pairing.cjs');
 const {createShort}=require('./pair-six.cjs');
+const {createPhonePreview}=require('./phone-preview.cjs');
+const {makePhoneFolder}=require('./phone-folder.cjs');
 const {createFiles}=require('./files.cjs');
 const PORT = 8765;
 const APP = 'Jarvis Link';
@@ -42,7 +44,7 @@ function normalize(text) {
   return text.trim().toLowerCase().replace(/[.!?]+$/, '').trim().replace(/[\s-]+/g, ' ');
 }
 
-function allowedAddress(ip, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true) {
+function allowedAddress(ip, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}) {
   if (!net.isIPv4(ip)) return false;
   const [a, b] = ip.split('.').map(Number);
   return (loopback && ip === '127.0.0.1') || a === 10 ||
@@ -154,7 +156,7 @@ function reply(res, status, ok, message) {
   res.end(payload);
 }
 
-function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true) {
+function serverFor(tls, token, execute = runAction, loopback = false, desktop = null, pairing = null, pairSix = null, files = null, filePeer = () => true, phoneTools = {}) {
   let busy = false;
   const server = https.createServer({
     key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2',
@@ -169,11 +171,23 @@ function serverFor(tls, token, execute = runAction, loopback = false, desktop = 
     const proof = req.method==='GET' && pairing && req.url.match(/^\/v1\/pair\/([a-f0-9]{64})$/);
     if (proof) return reply(res,200,true,pairing.prove(proof[1]));
     if (!authorize(req.headers.authorization, token)) return reply(res, 401, false, 'Invalid or expired pairing code.');
+    if (req.url.startsWith('/v1/phone-preview/')) {
+      if (!phoneTools.preview) return reply(res,404,false,'Phone preview is unavailable.');
+      if (!filePeer(req.socket.remoteAddress)) return reply(res,403,false,'Phone preview requires the same private network.');
+      if(await phoneTools.preview.handle(req,res))return;
+      return reply(res,404,false,'Phone preview action not available.');
+    }
+    if (req.url === '/v1/phone-folder') {
+      if (!phoneTools.folder || !files || !filePeer(req.socket.remoteAddress))
+        return reply(res,403,false,'Phone folder sharing requires file access and the same private network.');
+      if(await phoneTools.folder.handle(req,res))return;
+      return reply(res,404,false,'Phone folder action not available.');
+    }
     if (req.url.startsWith('/v1/files/')) {
       if (!files) return reply(res,403,false,'On Windows, enable File access before starting a new connection.');
       if (!filePeer(req.socket.remoteAddress)) return reply(res,403,false,'File access requires the same private network.');
       req.socket.setTimeout(25000);
-      if (process.env.JARVIS_TRAY==='1' && /^\/v1\/files\/(download|upload)\?/.test(req.url)) {
+      if (process.env.JARVIS_TRAY==='1' && /^\/v1\/files\/(?:(download|upload)\?|outbox\/[a-f0-9]{32}$)/.test(req.url)) {
         res.once('finish',()=>{
           if(res.statusCode>=200&&res.statusCode<300) {
             const upload=req.method==='POST';
@@ -303,7 +317,10 @@ async function main() {
   const peerInSubnet=addr=>Boolean(mask?.length===4&&allowedAddress(addr)&&addr.split('.').map(Number)
     .every((part,i)=>(part&mask[i])===(hostParts[i]&mask[i])));
   const files=allowFiles?createFiles():null;
-  const server = serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,peerInSubnet);
+  const emitPhoneData=line=>process.stdout.write(line+'\n');
+  const preview=tray?createPhonePreview(emitPhoneData,()=>!process.stdout.writableNeedDrain):null;
+  const folder=tray&&files?makePhoneFolder(emitPhoneData):null;
+  const server = serverFor(tls,token,runAction,false,desktop,pairing,pairSix,files,peerInSubnet,{preview,folder});
   if(share) console.log('DESKTOP SHARING ENABLED for this session. Only share the code with your own phone.');
   let stopped=false;
   server.on('error', (e) => {
@@ -331,6 +348,7 @@ async function main() {
   });
   const stop = (code=0) => {
     if(stopped)return; stopped=true;
+    if(preview)preview.close();if(folder)folder.setOpen(false);
     if(desktop) desktop.stop(); if(tick)clearInterval(tick); if(pairSix)pairSix.clear(); pairing.dispose();
     server.close(() => process.exit(typeof code==='number'?code:0));
     server.closeAllConnections();
@@ -341,6 +359,23 @@ async function main() {
     parent.on('line',line=>{
       line=line.trim();
       if(line==='stop'){parent.close();return;}
+      if(line==='phonepreview on'||line==='phonepreview off'){
+        if(preview&&!stopped)preview.setEnabled(line.endsWith(' on'));
+        return;
+      }
+      if(line==='phonefolder on'||line==='phonefolder off'){
+        if(folder&&!stopped)folder.setOpen(line.endsWith(' on'));
+        return;
+      }
+      const offer=/^offerfile ([A-Za-z0-9+/=]{4,8192})$/.exec(line);
+      if(offer){
+        if(!files||stopped){console.log('OUTBOX ERROR');return;}
+        const encoded=Buffer.from(offer[1],'base64');
+        if(encoded.toString('base64')!==offer[1]){console.log('OUTBOX ERROR');return;}
+        files.offerFile(encoded.toString('utf8'))
+          .then(()=>{if(!stopped)console.log('OUTBOX READY');},()=>{if(!stopped)console.log('OUTBOX ERROR');});
+        return;
+      }
       const m=/^(approve|deny) ([a-f0-9]{32})$/.exec(line);
       if(m&&pairSix)pairSix.decide(m[1],m[2]);
     });

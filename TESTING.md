@@ -8,6 +8,10 @@
 
 ## Device checks still needed
 
+- Open the Windows phone screen viewer, grant Android capture, switch to a non-sensitive test screen, confirm it renders, then close the viewer and confirm capture stops. Denying capture, disconnecting, or reopening the viewer should not replay a previous capture.
+- Open the Windows phone folder viewer, pick a folder with invented names, confirm the listing, and verify a new Windows request requires another phone confirmation.
+- Offer a synthetic text file from Windows and save it from **Incoming from laptop** in Android. Verify exact bytes and that offers expire on disconnect.
+
 - Install the signed Android update and pair with Windows on a trusted local network.
 - Open Live Desktop and drag a window or move a selection. Rotate the phone to check that the active session stays paired.
 - Enable file access for a new Windows session. Choose a small test file in Android to upload, download it again, and verify the existing Windows copy cannot be overwritten.

@@ -180,6 +180,12 @@ public final class MainActivity extends Activity {
         desktopAction=button("Open live desktop",true,v->openDesktopFromUi());
         add(remoteCard,desktopAction,10);
         add(remoteCard,button("Manage connection",false,v->showSection(1)),7);
+        LinearLayout phoneTools=card(remote);
+        phoneTools.addView(heading("Share from this phone",19));
+        add(phoneTools,label("Open the matching viewer in FRIDAY on Windows first. Nothing is shared until you approve it here.",13,SOFT),5);
+        add(phoneTools,button("Share phone screen",false,v->requestPhonePreview()),8);
+        add(phoneTools,button("Stop sharing phone screen",false,v->PhonePreviewService.stop(this)),5);
+        add(phoneTools,button("Share a phone folder",false,v->phoneFolder.pick(this,laptop)),5);
         LinearLayout cmdCard = card(remote);
         cmdCard.addView(label("Manual command", 20, TEXT));
         command = field("Type or review what you said", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 160);
@@ -341,6 +347,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int resultCode,Intent data) {
         super.onActivityResult(request,resultCode,data);
+        if(phoneFolder.result(this,request,resultCode,data,laptop))return;
+        if(request==6193){
+            Laptop target=previewTarget;String nonce=previewNonce;
+            previewTarget=null;previewNonce=null;
+            if(!closed&&target!=null&&target==laptop&&nonce!=null&&resultCode==RESULT_OK&&data!=null)
+                PhonePreviewService.start(this,target,nonce,resultCode,data);
+            return;
+        }
         if(filesPanel!=null&&filesPanel.onPickerResult(request,resultCode,data))return;
         if(request==4&&resultCode==RESULT_OK&&data!=null){
             String scanned=data.getStringExtra("pairing");
@@ -384,7 +398,38 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private final PhoneFolder phoneFolder=new PhoneFolder();
+    private Laptop previewTarget;
+    private String previewNonce;
+
+    private void requestPhonePreview() {
+        Laptop target=laptop;
+        if(target==null||closed||busy||previewTarget!=null)return;
+        io.execute(()->{
+            String nonce;
+            try{nonce=PhonePreviewService.ready(target);}catch(Exception e){nonce=null;}
+            final String verified=nonce;
+            runOnUiThread(()->{
+                if(closed||laptop!=target||previewTarget!=null)return;
+                if(verified==null){
+                    android.widget.Toast.makeText(this,"Open View phone screen in FRIDAY on Windows first.",android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                android.media.projection.MediaProjectionManager manager=getSystemService(android.media.projection.MediaProjectionManager.class);
+                if(manager==null)return;
+                previewTarget=target;previewNonce=verified;
+                try{startActivityForResult(manager.createScreenCaptureIntent(),6193);}
+                catch(RuntimeException e){previewTarget=null;previewNonce=null;}
+            });
+        });
+    }
+
+    private void clearPhoneTools(){
+        previewTarget=null;previewNonce=null;phoneFolder.clear();PhonePreviewService.stop(this);
+    }
+
     private void disconnect() {
+        clearPhoneTools();
         closeDesktop(); closeChat(); closeFiles();
         ++session;
         laptop = null;
@@ -571,6 +616,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        clearPhoneTools();
         closed = true;
         closeDesktop(); closeChat(); closeFiles();
         stopSpeech();

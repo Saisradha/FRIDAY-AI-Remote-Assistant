@@ -32,7 +32,7 @@ async function fixture(t) {
       req.on('error',reject); req.end(body);
     });
   }
-  return {request,share,outside};
+  return {request,share,outside,offer:route.offerFile};
 }
 test('lists a fixture drive and folder, downloads exact bytes, and uploads without overwrite',async t=>{
   const {request,share}=await fixture(t);
@@ -98,4 +98,31 @@ test('opens the actual Windows system drive without failing on locked entries', 
   assert.equal(await handle({method:'GET',url},response),true);
   assert.equal(response.status,200);
   assert.ok(Array.isArray(local(response.body).entries));
+});
+
+test('paired file outbox lists and downloads just the locally selected file',async t=>{
+  const {request,offer,share,outside}=await fixture(t);
+  const offered=path.join(share,'from Windows.bin');
+  const notOffered=path.join(share,'ordinary.txt');
+  const disallowed=path.join(outside,'outside.txt');
+  const payload=Buffer.from([0,13,255,2]);
+  await fsp.writeFile(offered,payload);
+  await fsp.writeFile(notOffered,'not shared via outbox');
+  await fsp.writeFile(disallowed,'outside allowed drive');
+  assert.deepEqual(local((await request('outbox')).body),{offers:[]});
+  await assert.rejects(offer(disallowed));
+  await assert.rejects(offer(share));
+  await offer(offered);
+  const result=await request('outbox');
+  assert.equal(result.status,200);
+  const {offers}=local(result.body);
+  assert.equal(offers.length,1);
+  assert.match(offers[0].id,/^[a-f0-9]{32}$/);
+  assert.deepEqual(offers[0],{id:offers[0].id,name:'from Windows.bin',size:4});
+  assert.equal((await request('outbox/'+offers[0].id,{path:notOffered})).status,400);
+  const downloaded=await request('outbox/'+offers[0].id);
+  assert.equal(downloaded.status,200);
+  assert.deepEqual(downloaded.body,payload);
+  await fsp.writeFile(offered,'modified after offer');
+  assert.equal((await request('outbox/'+offers[0].id)).status,410);
 });

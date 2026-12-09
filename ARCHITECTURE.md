@@ -4,7 +4,7 @@
 
 Android connects directly to the Windows host on a trusted private network. The Windows tray app controls the host lifecycle and exposes screen sharing and file access only after separate session opt-ins. Android validates the paired TLS fingerprint. A typed six-character code locates the Windows host; comparing the verification code and approving on Windows is required before credentials are released. These credentials are scoped to the running sharing session, not an internet device registry.
 
-The Windows host dispatches supported actions, talks to the desktop helper for capture/input, and restricts file operations to authorized Windows locations. Android includes an offline English recognizer and constrained command handling. This is not a model-driven agent. Android is the controller in the current release; Windows-to-Android screen control is not implemented.
+The Windows host dispatches supported actions, talks to the desktop helper for capture/input, and restricts file operations to authorized Windows locations. Android includes an offline English recognizer and constrained command handling. This is not a model-driven agent. Android controls Windows through Live Desktop. The reverse phone preview is view-only and requires explicit Android screen-capture consent and an open Windows viewer. A selected-folder snapshot is read-only metadata and expires when its one-shot viewer request is consumed. Windows file offers are selected locally, held for the session and saved explicitly on Android. Phone artifact transport reuses the pinned and authenticated LAN connection, with bounded payloads and no new public listener. Windows-to-Android input control is not implemented.
 
 ## Proposed Remote Mode boundary
 

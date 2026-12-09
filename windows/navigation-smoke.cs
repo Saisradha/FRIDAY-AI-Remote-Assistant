@@ -47,6 +47,9 @@ internal static class NavigationSmoke
                 if(Find(app,c=>c.Name=="PageTitle")!=null)throw new InvalidOperationException("Dashboard retained a detail page.");
                 Click(Find(app,c=>c is Button&&c.AccessibleName==tiles[i,0]));
                 Verify(app,tiles[i,1],tiles[i,2]);
+                string newAction=i==1?"View shared phone files":i==2?"Send to phone":i==3?"View phone screen":null;
+                if(newAction!=null&&Find(app,c=>c is Button&&c.Name==newAction)==null)
+                    throw new InvalidOperationException("Missing paired-phone action: "+newAction);
             }
         }
         Console.WriteLine("All five sidebar destinations and four quick actions open their intended pages.");

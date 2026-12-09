@@ -46,7 +46,7 @@ import org.json.JSONObject;
 
 /** User-selected file transfers over the existing paired, pinned TLS connection. */
 final class FilesPanel extends Dialog {
-    private static final int PICK_UPLOAD=4311,PICK_DOWNLOAD=4312;
+    private static final int PICK_UPLOAD=4311,PICK_DOWNLOAD=4312,PICK_OFFER=4313;
     private static final long MAX_FILE=512L*1024*1024;
     private static final int META_TIMEOUT=10000, TRANSFER_TIMEOUT=16000, JSON_LIMIT=2*1024*1024;
     private static final int FG=0xff142440,DIM=0xff51627b,ACCENT=0xff086e68;
@@ -74,7 +74,7 @@ final class FilesPanel extends Dialog {
     private boolean working;
     private String drive,relative="";
     private int pendingRequest;
-    private String pendingDrive,pendingPath;
+    private String pendingDrive,pendingPath,pendingName;
     private long lastProgress;
 
     FilesPanel(Activity activity,Laptop laptop){
@@ -123,6 +123,9 @@ final class FilesPanel extends Dialog {
         devices.addView(phone,new LinearLayout.LayoutParams(0,dp(46),1));
         LinearLayout.LayoutParams controls=new LinearLayout.LayoutParams(-1,-2);controls.topMargin=dp(12);
         browserTools.addView(devices,controls);
+        Button incoming=button("Incoming from laptop",false);
+        incoming.setOnClickListener(v->loadOffers());
+        browserTools.addView(incoming,new LinearLayout.LayoutParams(-1,dp(46)));
         LinearLayout path=new LinearLayout(owner);path.setGravity(Gravity.CENTER_VERTICAL);path.setPadding(dp(11),0,dp(3),0);
         surface(path,14,0xfaffffff,0xffd8e4f3);
         TextView pathMark=label("\u203a",19,ACCENT);pathMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);path.addView(pathMark);
@@ -273,6 +276,32 @@ final class FilesPanel extends Dialog {
         c.disconnect();
     }
 
+    private void loadOffers(){
+        if(closed||working||pendingRequest!=0)return;
+        drive=null;relative="";location.setText("Incoming from laptop");rows.removeAllViews();
+        int token=begin("Looking for files offered by Windows.");
+        worker.execute(()->{
+            try{
+                JSONArray raw=metadata(token,"/v1/files/outbox").getJSONArray("offers");
+                ArrayList<Entry> offers=new ArrayList<>();
+                ArrayList<String> ids=new ArrayList<>();
+                for(int i=0;i<raw.length()&&i<8;i++){
+                    JSONObject entry=raw.getJSONObject(i);
+                    String id=entry.getString("id"),name=entry.getString("name");
+                    long size=entry.getLong("size");
+                    if(!id.matches("[a-f0-9]{32}")||!validName(name)||size<0||size>MAX_FILE)continue;
+                    ids.add(id);offers.add(new Entry(name,false,size));
+                }
+                complete(token,offers.isEmpty()?"No files offered yet. Use Send to phone in FRIDAY on Windows.":"Tap an offered file to pick where to save it.",()->{
+                    for(int i=0;i<offers.size();i++){
+                        Entry item=offers.get(i);String id=ids.get(i);
+                        row(item.name,bytes(item.size)+"  /  Save to phone","file",()->pickSave(PICK_OFFER,null,id,item));
+                    }
+                    row("Refresh incoming files","Check for new offers",this::loadOffers);scroll.scrollTo(0,0);
+                });
+            }catch(Exception e){complete(token,errorMessage(e),()->row("Try again","Check for offered files",this::loadOffers));}
+        });
+    }
     private void loadRoots(){
         if(closed||working)return;
         drive=null;relative="";location.setText("Laptop drives");rows.removeAllViews();
@@ -388,28 +417,30 @@ final class FilesPanel extends Dialog {
         picker.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
         startPicker(PICK_UPLOAD,picker,drive,relative);
     }
-    private void selectDownload(String id,String path,Entry file){
+    private void selectDownload(String id,String path,Entry file){pickSave(PICK_DOWNLOAD,id,path,file);}
+    private void pickSave(int request,String id,String path,Entry file){
         if(working||pendingRequest!=0)return;
         if(file.size>MAX_FILE){status.setText("This file exceeds the 512 MB per-file transfer limit.");return;}
         Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);picker.setType("application/octet-stream");
         picker.addCategory(Intent.CATEGORY_OPENABLE);picker.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         picker.putExtra(Intent.EXTRA_TITLE,file.name);picker.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
-        startPicker(PICK_DOWNLOAD,picker,id,path);
+        pendingName=file.name;
+        startPicker(request,picker,id,path);
     }
     private void startPicker(int req,Intent picker,String id,String path){
         pendingRequest=req;pendingDrive=id;pendingPath=path;refresh();
         try{owner.startActivityForResult(picker,req);}
         catch(RuntimeException e){clearPicker();status.setText("Android could not open the file picker.");}
     }
-    private void clearPicker(){pendingRequest=0;pendingDrive=null;pendingPath=null;refresh();}
+    private void clearPicker(){pendingRequest=0;pendingDrive=null;pendingPath=null;pendingName=null;refresh();}
     boolean onPickerResult(int request,int result,Intent data){
-        if(request!=PICK_UPLOAD&&request!=PICK_DOWNLOAD)return false;
+        if(request!=PICK_UPLOAD&&request!=PICK_DOWNLOAD&&request!=PICK_OFFER)return false;
         if(closed||request!=pendingRequest)return true;
-        String id=pendingDrive,path=pendingPath;clearPicker();
+        String id=pendingDrive,path=pendingPath,name=pendingName;clearPicker();
         Uri uri=data==null?null:data.getData();
         if(result!=Activity.RESULT_OK||uri==null){status.setText("No file selected.");return true;}
         if(!"content".equals(uri.getScheme())){status.setText("Choose a file from Android's document picker.");return true;}
-        if(request==PICK_UPLOAD)uploadFile(id,path,uri);else downloadFile(id,path,uri);
+        if(request==PICK_UPLOAD)uploadFile(id,path,uri);else if(request==PICK_OFFER)downloadFile("/v1/files/outbox/"+Uri.encode(path),name,uri);else downloadFile(endpoint("download",id,path),name,uri);
         return true;
     }
 
@@ -453,8 +484,8 @@ final class FilesPanel extends Dialog {
             }finally{if(staged!=null)staged.delete();}
         });
     }
-    private void downloadFile(String id,String path,Uri doc){
-        startTransfer(path.substring(path.lastIndexOf('/')+1),false);
+    private void downloadFile(String address,String name,Uri doc){
+        startTransfer(name,false);
         int token=begin("Starting download…");
         worker.execute(()->{
             File staged=null;
@@ -462,7 +493,7 @@ final class FilesPanel extends Dialog {
                 staged=File.createTempFile("jarvis-receive-",".part",owner.getCacheDir());
                 HttpsURLConnection c=null;
                 try{
-                    c=connect(token,endpoint("download",id,path),TRANSFER_TIMEOUT);
+                    c=connect(token,address,TRANSFER_TIMEOUT);
                     int code=c.getResponseCode();if(code!=200)throw responseError(c,code);
                     long size=c.getContentLengthLong();
                     if(size<0||size>MAX_FILE)throw new IOException("This file exceeds the download limit or the laptop did not report its size.");

@@ -142,10 +142,12 @@ async function listDirectory(file, drive, parts, offset) {
   return {entries, drive, path:parts.join('/'),...(truncated&&next<=MAX_OFFSET?{nextOffset:next}:{truncated})};
 }
 
-async function download(res, drive, parts) {
+async function download(res, drive, parts, offered = null) {
   if (!parts.length) throw new FileError(400,'Choose a file to download.');
   const safe = await resolvePath(drive.root,parts);
   if (!safe.meta.isFile()) throw new FileError(400,'Choose a file to download.');
+  if(offered && (!sameFile(safe.meta,offered)||safe.meta.size!==offered.size||safe.meta.mtimeNs!==offered.mtimeNs))
+    throw new FileError(410,'The offered file changed. Offer it again from Windows.');
   if (safe.meta.size > MAX_BYTES) throw new FileError(413,'Files larger than 512 MiB cannot be transferred.');
   let fh = await fsp.open(safe.value,fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
@@ -153,6 +155,8 @@ async function download(res, drive, parts) {
     const check = await resolvePath(drive.root,parts);
     if (!current.isFile() || !sameFile(current,safe.meta) || !sameFile(current,check.meta))
       throw new FileError(409,'The file changed while it was being opened. Try again.');
+    if(offered && (current.size!==offered.size||current.mtimeNs!==offered.mtimeNs))
+      throw new FileError(410,'The offered file changed. Offer it again from Windows.');
     const size = Number(current.size);
     if (!Number.isSafeInteger(size)||size>MAX_BYTES) throw new FileError(413,'Files larger than 512 MiB cannot be transferred.');
     res.writeHead(200,{
@@ -237,6 +241,23 @@ function errorResponse(err) {
 
 function createFiles({ listDrives = getLocalDrives } = {}) {
   let cache=[], listed=0, discovery=null, transfers=0;
+  const outbox=new Map();
+  const expire=()=>{ for(const [id,item] of outbox)if(item.expires<=Date.now())outbox.delete(id); };
+  // This is called by the local parent application, never a network route.
+  async function offerFile(selected){
+    if(typeof selected!=='string'||!path.isAbsolute(selected))throw new Error('Select a local file');
+    const drive=(await devices()).find(d=>{
+      const relative=path.relative(d.root,selected);
+      return relative&&!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep);
+    });
+    if(!drive)throw new Error('Select a file from a local drive');
+    const parts=segments(path.relative(drive.root,selected).split(path.sep).join('/'));
+    const safe=await resolvePath(drive.root,parts);
+    if(!safe.meta.isFile()||safe.meta.size>MAX_BYTES)throw new Error('Select a file up to 512 MiB');
+    expire();
+    while(outbox.size>=8)outbox.delete(outbox.keys().next().value);
+    outbox.set(randomBytes(16).toString('hex'),{drive,parts,name:parts[parts.length-1],meta:safe.meta,expires:Date.now()+900000});
+  }
   async function devices() {
     if(Date.now()-listed>2000) {
       if(!discovery) discovery = Promise.resolve().then(listDrives).then(found=>{
@@ -247,7 +268,7 @@ function createFiles({ listDrives = getLocalDrives } = {}) {
     }
     return cache;
   }
-  return async (req,res) => {
+  const handle=async (req,res) => {
     const route=routeOf(req.url);
     if(!route.startsWith('/v1/files/')) return false;
     try {
@@ -256,6 +277,20 @@ function createFiles({ listDrives = getLocalDrives } = {}) {
         if(req.url!==route) throw new FileError(400,'Unexpected search parameters.');
         const drives=(await devices()).map(({id,name,total,free})=>({id,name,total,free}));
         send(res,200,{drives});return true;
+      }
+      if(verb==='GET'&&route==='/v1/files/outbox'&&req.url===route){
+        expire();send(res,200,{offers:Array.from(outbox,([id,item])=>({id,name:item.name,size:Number(item.meta.size)}))});return true;
+      }
+      if(verb==='GET'&&route.startsWith('/v1/files/outbox/')){
+        const id=route.slice('/v1/files/outbox/'.length);
+        if(req.url!==route||!/^[a-f0-9]{32}$/.test(id))throw new FileError(400,'Invalid file offer.');
+        expire();const offer=outbox.get(id);
+        if(!offer)throw new FileError(404,'This file offer expired. Offer it again from Windows.');
+        if(transfers>=2)throw new FileError(429,'Two transfers are already running. Try again shortly.');
+        transfers++;
+        try{await download(res,offer.drive,offer.parts,offer.meta);}
+        finally{transfers--;}
+        return true;
       }
       const list=verb==='GET' && route==='/v1/files/list';
       const get=verb==='GET' && route==='/v1/files/download';
@@ -284,5 +319,7 @@ function createFiles({ listDrives = getLocalDrives } = {}) {
     }
     return true;
   };
+  handle.offerFile=offerFile;
+  return handle;
 }
 module.exports = { createFiles };

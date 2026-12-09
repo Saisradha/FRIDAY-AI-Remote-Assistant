@@ -11,6 +11,14 @@ Control your own Windows laptop from Android on a trusted local network. FRIDAY 
 
 File transfers are limited to 512 MiB each, run as the current Windows user, and cannot overwrite existing files. Uploads require a supported Windows filesystem such as NTFS. Network drives, junction targets and privileged Windows screens are not supported. For this version, keep both devices on the same trusted Wi-Fi; do not forward any ports. Voice recognizes Indian English locally and handles supported commands; it does not run arbitrary shell commands.
 
+## Use FRIDAY from Windows
+
+- **Transfers > Send to phone**: choose one file on Windows. In Android, open **File Explorer > Incoming from laptop**, choose the offer, then select a save destination. The file is not delivered until the phone saves it.
+- **Screen Share > View phone screen**: open the viewer on Windows. On the paired Android phone, open **Remote control > Share phone screen** and approve the Android capture prompt. This is view-only; close the Windows viewer or stop on the phone to end it.
+- **Files > View shared phone files**: open the viewer on Windows, then choose **Share a phone folder** on the phone and confirm. Windows shows only the names, types and optional sizes in that selected folder, not a browsable copy of all phone storage.
+
+These features are for a paired, trusted local network. Phone folder sharing and transfers also require File access to be enabled for the Windows session. FRIDAY does not support control of the Android screen from Windows, unrestricted phone storage, or connections across different networks in this release. Do not forward ports or expose the existing listener.
+
 ## Build from source on Windows
 
 - Windows: Node.js 22 or later, Git for Windows, and the .NET Framework C# compiler. Run `powershell -File windows/Build-Windows.ps1`; open the compiled `windows/JarvisLink.exe`.
