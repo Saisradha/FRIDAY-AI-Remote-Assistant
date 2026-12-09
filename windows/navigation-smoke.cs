@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
 using JarvisLink;
@@ -26,12 +27,40 @@ internal static class NavigationSmoke
         if(Find(root,c=>c is Button&&c.Name==action)==null)throw new InvalidOperationException("Missing action: "+action);
     }
 
+    private static void VerifyDashboard(ControlWindow app,Size size)
+    {
+        Click(Find(app,c=>c.Name=="NavDashboard"));
+        app.Size=size;
+        app.PerformLayout();
+        Application.DoEvents();
+        string[] keys={"PairDevice","ManageDevices","Remote Control","Browse Files","Transfer Files","Screen Share","ConnectionControls"};
+        var hit=keys.Select(key=>Find(app,c=>c is Button&&(c.Name==key||c.AccessibleName==key))).ToArray();
+        for(int i=0;i<hit.Length;i++){
+            var button=hit[i];
+            if(button==null||!button.Visible||button.Width<96||button.Height<23)
+                throw new InvalidOperationException("Missing or clipped dashboard control: "+keys[i]+" at "+size);
+            var box=button.RectangleToScreen(button.ClientRectangle);
+            for(Control a=button.Parent;a!=null;a=a.Parent){
+                var area=a.RectangleToScreen(a.ClientRectangle);
+                if(!area.Contains(box))throw new InvalidOperationException("Control outside visible layout: "+keys[i]+" at "+size+", "+a.GetType().Name);
+            }
+            for(int j=0;j<i;j++)
+                if(box.IntersectsWith(hit[j].RectangleToScreen(hit[j].ClientRectangle)))
+                    throw new InvalidOperationException("Dashboard controls overlap: "+keys[i]+" and "+keys[j]);
+        }
+        if(hit[2].Top!=hit[3].Top||hit[4].Top!=hit[5].Top||
+           hit[4].PointToScreen(Point.Empty).Y<=hit[2].PointToScreen(Point.Empty).Y)
+            throw new InvalidOperationException("Quick actions should occupy a two-by-two grid");
+    }
     [STAThread]
     private static void Main()
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using(var app=new ControlWindow()){
+            app.Show();
+            VerifyDashboard(app,app.Size);
+            VerifyDashboard(app,app.MinimumSize);
             string[,] sidebar={{"Control","Remote Control","Desktop connection controls"},
                 {"Files","File Explorer","Open Windows File Explorer"},{"Transfers","Transfers","Go to File Explorer"},
                 {"Devices","Connected Devices","Pair or manage connection"},{"Settings","Settings","Follow System"}};
@@ -52,6 +81,6 @@ internal static class NavigationSmoke
                     throw new InvalidOperationException("Missing paired-phone action: "+newAction);
             }
         }
-        Console.WriteLine("All five sidebar destinations and four quick actions open their intended pages.");
+        Console.WriteLine("Dashboard actions fit at normal and minimum sizes. All nine navigation paths work.");
     }
 }

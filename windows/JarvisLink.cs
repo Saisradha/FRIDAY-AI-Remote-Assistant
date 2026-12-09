@@ -243,30 +243,33 @@ namespace JarvisLink
 
         private sealed class HeroCanvas : Panel
         {
-            public HeroCanvas(){DoubleBuffered=true;}
+            public bool Decorated;
+            public HeroCanvas(){DoubleBuffered=true;ResizeRedraw=true;}
             protected override void OnPaintBackground(PaintEventArgs e)
             {
                 if(Width<4||Height<4)return;
                 var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
                 var rect=new Rectangle(0,0,Width-1,Height-1);
-                Color hot=darkPalette?Color.FromArgb(75,211,231):Color.FromArgb(0,115,145);
-                using(var bounds=Curve(rect,15))
-                using(var blend=new LinearGradientBrush(rect,darkPalette?Color.FromArgb(8,21,38):Color.FromArgb(250,253,255),darkPalette?Color.FromArgb(12,42,61):Color.FromArgb(217,241,249),12f))
+                Color hot=darkPalette?Color.FromArgb(95,205,229):Color.FromArgb(12,109,138);
+                Color a=Shade(PanelColor);
+                Color b=Decorated?(darkPalette?Color.FromArgb(20,45,62):Color.FromArgb(228,242,248)):a;
+                using(var bounds=Curve(rect,16))
+                using(var blend=new LinearGradientBrush(rect,a,b,10f))
                 using(var outline=new Pen(Shade(Edge))){
                     g.Clear(Shade(Canvas));g.FillPath(blend,bounds);
-                    var state=g.Save();g.SetClip(bounds);
-                    using(var line=new Pen(Color.FromArgb(darkPalette?19:14,hot))){
-                        for(int x=12;x<Width;x+=26)g.DrawLine(line,x,0,x,Height);
-                        for(int y=12;y<Height;y+=26)g.DrawLine(line,0,y,Width,y);
+                    if(Decorated){
+                        var state=g.Save();g.SetClip(bounds);
+                        using(var ring=new Pen(Color.FromArgb(darkPalette?20:23,hot))){
+                            int centerX=Width-106, centerY=Height/2;
+                            for(int r=90;r<=210;r+=30)g.DrawEllipse(ring,centerX-r,centerY-r,r*2,r*2);
+                        }
+                        g.Restore(state);
                     }
-                    using(var cap=new Pen(Color.FromArgb(120,hot),1.4f)){
-                        g.DrawLines(cap,new[]{new Point(12,21),new Point(12,12),new Point(44,12)});
-                        g.DrawLines(cap,new[]{new Point(Width-44,Height-12),new Point(Width-12,Height-12),new Point(Width-12,Height-21)});
-                    }
-                    g.Restore(state);g.DrawPath(outline,bounds);
+                    g.DrawPath(outline,bounds);
                 }
             }
         }
+
         private sealed class SignalCore : Control
         {
             public SignalCore(){
@@ -354,12 +357,14 @@ namespace JarvisLink
         }
         private RoundedCard DeviceCard(string kind,string title,string desc,Label deviceStatus)
         {
-            var frame=new RoundedCard{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Padding=new Padding(11,8,13,8),Margin=new Padding(0)};
-            frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            frame.Controls.Add(new Glyph(kind),0,0);
-            var words=Stack(new TableLayoutPanel(),34,24,24,0);words.BackColor=Color.Transparent;words.Padding=new Padding(5,10,0,0);
-            words.Controls.Add(Caption(title,17,Ink,true),0,0);State(words,deviceStatus,1,kind=="laptop"?"This device • Sharing off":"Not paired");
-            words.Controls.Add(Caption(desc,10,Muted),0,2);
+            var frame=new RoundedCard{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Padding=new Padding(17,9,16,9),Margin=new Padding(0)};
+            frame.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,86));frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            var glyph=new Glyph(kind);glyph.Margin=new Padding(0,4,12,4);frame.Controls.Add(glyph,0,0);
+            var words=Stack(new BufferedTable(),21,28,23,0);words.BackColor=Color.Transparent;words.Padding=new Padding(8,1,0,0);
+            words.Controls.Add(Caption(desc,8.5f,Muted,true),0,0);
+            words.Controls.Add(Caption(title,15,Ink,true),0,1);
+            State(words,deviceStatus,2,kind=="laptop"?"Sharing off":"Not paired");
+            deviceStatus.Margin=new Padding(3,0,0,0);deviceStatus.AutoEllipsis=true;
             frame.Controls.Add(words,1,0);return frame;
         }
 
@@ -514,14 +519,68 @@ namespace JarvisLink
         {
             internal bool SelectedPage;
             internal float Selection;
+            internal Page Destination;
+            private bool hot,down;
+            public NavButton(){
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+            }
+            protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
+            protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;down=false;Invalidate();}
+            protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);down=e.Button==MouseButtons.Left;Invalidate();}
+            protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);down=false;Invalidate();}
+            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
             protected override void OnPaint(PaintEventArgs e){
-                base.OnPaint(e);
-                if(Selection<=0)return;
-                int inset=Math.Max(3,Height/5),bar=Math.Max(2,(int)Math.Round(e.Graphics.DpiX/48f));
-                using(var ink=new SolidBrush(Color.FromArgb((int)(Selection*255),Shade(Accent))))
-                    e.Graphics.FillRectangle(ink,0,inset,bar,Height-2*inset);
+                if(Width<5||Height<5)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Shade(Rail));
+                float u=g.DpiX/96f;
+                var area=new Rectangle(1,1,Width-3,Height-3);
+                int corner=Math.Max(4,(int)(9*u));
+                using(var shape=Curve(area,corner)){
+                    if(hot||down){
+                        using(var hover=new SolidBrush(Color.FromArgb(down?210:150,Shade(Pale))))g.FillPath(hover,shape);
+                    }
+                    if(Selection>0){
+                        int alpha=(int)(Selection*255);
+                        using(var fill=new SolidBrush(Color.FromArgb(alpha,Shade(Pale))))g.FillPath(fill,shape);
+                        using(var pen=new Pen(Color.FromArgb(alpha,Shade(Edge))))g.DrawPath(pen,shape);
+                        g.SetClip(shape);
+                        using(var key=new SolidBrush(Color.FromArgb(alpha,Shade(Accent))))
+                            g.FillRectangle(key,area.X,area.Y+area.Height/4,Math.Max(2,3*u),area.Height/2);
+                        g.ResetClip();
+                    }
+                    if(Focused&&ShowFocusCues){
+                        using(var focus=new Pen(Shade(Accent)){DashStyle=DashStyle.Dot})g.DrawPath(focus,shape);
+                    }
+                }
+                var iconColor=Shade(SelectedPage?Accent:Muted);
+                var save=g.Save();
+                g.TranslateTransform(13*u,Height/2f-8*u);g.ScaleTransform(u,u);
+                using(var p=new Pen(iconColor,1.25f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                    switch(Destination){
+                        case Page.Dashboard:
+                            g.DrawRectangle(p,1,1,14,14);g.DrawLine(p,1,6,15,6);g.DrawLine(p,6,6,6,15);break;
+                        case Page.Control:
+                            g.DrawRectangle(p,1,2,14,10);g.DrawLine(p,8,12,8,15);g.DrawLine(p,5,15,11,15);break;
+                        case Page.Files:
+                            g.DrawLines(p,new[]{new Point(1,13),new Point(1,3),new Point(7,3),new Point(9,6),new Point(15,6),new Point(15,13),new Point(1,13)});break;
+                        case Page.Transfers:
+                            g.DrawLine(p,5,2,5,14);g.DrawLines(p,new[]{new Point(2,5),new Point(5,2),new Point(8,5)});
+                            g.DrawLine(p,11,2,11,14);g.DrawLines(p,new[]{new Point(8,11),new Point(11,14),new Point(14,11)});break;
+                        case Page.Devices:
+                            g.DrawRectangle(p,1,2,10,8);g.DrawLine(p,2,13,9,13);g.DrawRectangle(p,11,6,4,8);break;
+                        default:
+                            g.DrawLine(p,1,4,15,4);g.DrawLine(p,1,12,15,12);
+                            g.DrawLine(p,5,1,5,7);g.DrawLine(p,11,9,11,15);break;
+                    }
+                }
+                g.Restore(save);
+                int x=(int)(39*u);
+                TextRenderer.DrawText(g,Text,Font,new Rectangle(x,0,Math.Max(1,Width-x-8),Height),Shade(SelectedPage?Ink:Muted),
+                    TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
             }
         }
+
         private sealed class CachedPage
         {
             public Panel View;
@@ -647,8 +706,8 @@ namespace JarvisLink
                 bool selected=entry.Key==page||(entry.Key==Page.Control&&page==Page.ScreenShare);
                 entry.Value.SelectedPage=selected;
                 entry.Value.Selection=selected&&!animate?1f:0f;
-                entry.Value.BackColor=Shade(selected?Pale:Rail);
-                entry.Value.ForeColor=Shade(selected?Accent:Ink);
+                entry.Value.BackColor=Shade(Rail);
+                entry.Value.ForeColor=Shade(Ink);
                 entry.Value.AccessibleDescription=selected?"Current page":"";
                 entry.Value.Invalidate();
             }
@@ -673,7 +732,7 @@ namespace JarvisLink
 
         private CachedPage CreatePage(Page page)
         {
-            var region=new BufferedPanel{Dock=DockStyle.Fill,Padding=new Padding(22,18,20,16),BackColor=Canvas,Name="Page"+page};
+            var region=new BufferedPanel{Dock=DockStyle.Fill,Padding=new Padding(26,20,24,18),BackColor=Canvas,Name="Page"+page};
             var cached=new CachedPage{View=region};
             var layout=page==Page.Transfers?Stack(new BufferedTable(),130,0):
                 Stack(new BufferedTable(),130,page==Page.Settings?225:184,0);
@@ -731,7 +790,7 @@ namespace JarvisLink
                     var connection=Horizontal(-50,-50);connection.BackColor=Color.Transparent;extra.Controls.Add(connection,0,0);
                     PageAction(connection,0,"Connection settings",()=>ShowPairing(""),true);tile.Controls.Add(extra,0,4);break;
             }
-            heading.Controls.Add(Caption("FRIDAY  /  WORKSPACE",8,Accent,true),0,0);
+            heading.Controls.Add(Caption("DEVICE WORKSPACE",8.6f,Accent,true),0,0);
             var titleLabel=Caption(title,26,Ink,true);titleLabel.Name="PageTitle";heading.Controls.Add(titleLabel,0,1);
             heading.Controls.Add(Caption(subtitle,10,Muted),0,2);hero.Controls.Add(heading);layout.Controls.Add(hero,0,0);
             tile.Controls.Add(Caption(topic,17,Ink,true),0,0);
@@ -797,63 +856,83 @@ namespace JarvisLink
             DoubleBuffered=true;BackColor=Canvas;ForeColor=Ink;Font=new Font("Segoe UI",10f);AutoScaleMode=AutoScaleMode.Dpi;navigationTimer.Interval=15;navigationTimer.Tick+=delegate{NavigationFrame();};
             ClientSize=new Size(1220,733);MinimumSize=new Size(977,691);
             BuildPairing();
-            var shell=Horizontal(194,-100);Controls.Add(shell);
-            var rail=Stack(new BufferedTable(),85,44,44,44,44,44,44,0,69);rail.Padding=new Padding(13,11,13,11);
-            rail.BackColor=Rail;shell.Controls.Add(rail,0,0);
-            var brand=Horizontal(53,-100);brand.Controls.Add(new Glyph("logo"),0,0);
-            var word=Stack(new TableLayoutPanel(),40,26,0);word.BackColor=Color.Transparent;word.Padding=new Padding(7,10,0,0);
-            word.Controls.Add(Caption("FRIDAY",16.5f,Ink,true),0,0);word.Controls.Add(Caption("COMMAND CENTER",7.5f,Muted,true),0,1);
+            var shell=Horizontal(207,-100);Controls.Add(shell);
+            var rail=Stack(new BufferedTable(),71,32,47,47,47,47,47,47,0,60);
+            rail.Padding=new Padding(15,15,15,14);rail.BackColor=Rail;shell.Controls.Add(rail,0,0);
+            var brand=Horizontal(47,-100);
+            var logo=new Glyph("logo");logo.Margin=new Padding(0,9,0,10);brand.Controls.Add(logo,0,0);
+            var word=Stack(new BufferedTable(),31,19,0);word.BackColor=Color.Transparent;word.Padding=new Padding(5,8,0,0);
+            word.Controls.Add(Caption("FRIDAY",17,Ink,true),0,0);
+            word.Controls.Add(Caption("Remote Assistant",8.5f,Muted),0,1);
             brand.Controls.Add(word,1,0);rail.Controls.Add(brand,0,0);
+            var section=Caption("WORKSPACE",8,Muted,true);section.Margin=new Padding(12,0,0,0);rail.Controls.Add(section,0,1);
             var scroller=new BufferedPanel{Dock=DockStyle.Fill,AutoScroll=true,Margin=new Padding(0),BackColor=Canvas};shell.Controls.Add(scroller,1,0);
-            var main=Stack(new BufferedTable(),154,108,39,94,179,0);main.Padding=new Padding(22,18,20,16);
-            main.MinimumSize=new Size(740,597);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
-            var hero=new HeroCanvas{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,13),Padding=new Padding(20,10,16,10)};
-            var heroGrid=Horizontal(-50,130,-50);heroGrid.BackColor=Color.Transparent;var heroCopy=Stack(new BufferedTable(),23,43,35,0);heroCopy.BackColor=Color.Transparent;
-            heroCopy.Controls.Add(Caption("FRIDAY  /  COMMAND CENTER",9,Accent,true),0,0);
-            heroCopy.Controls.Add(Caption("Command Center",23,Ink,true),0,1);
-            heroCopy.Controls.Add(Caption("Pair your devices, manage access, and track transfers.",10,Muted),0,2);
-            heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);var pairCol=Stack(new BufferedTable(),35,38,0);pairCol.BackColor=Color.Transparent;
-            var pair=new Button{Text="+  Pair device"};StyleButton(pair,true);pair.Click+=delegate{ShowPairing("");};
-            pairCol.Controls.Add(pair,0,1);var pairLane=Horizontal(-100,148);pairLane.BackColor=Color.Transparent;pairLane.Controls.Add(pairCol,1,0);heroGrid.Controls.Add(pairLane,2,0);hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
-            var devices=Horizontal(-50,52,-50);devices.Margin=new Padding(0,1,0,4);
-            var first=DeviceCard("laptop","My Laptop","Windows  •  This device",laptopState);
-            var second=DeviceCard("phone","My Phone","Android  •  FRIDAY app",phoneState);
-            devices.Controls.Add(first,0,0);
-            var join=Caption("⇄",19,Accent,true);join.TextAlign=ContentAlignment.MiddleCenter;devices.Controls.Add(join,1,0);
-            devices.Controls.Add(second,2,0);main.Controls.Add(devices,0,1);
-            main.Controls.Add(Caption("Quick Actions",17,Ink,true),0,2);
-            var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,0,12);tiles.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>OpenPage(Page.Control)),0,0);
-            tiles.Controls.Add(Tile("folder","Browse Files","Open File Explorer",()=>OpenPage(Page.Files)),1,0);
-            tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>OpenPage(Page.Transfers)),2,0);
-            tiles.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare),0),3,0);
-            main.Controls.Add(tiles,0,3);
-            var lower=Horizontal(-52,14,-48);
-            var transfers=Card(35,26,0);transfers.Margin=new Padding(0);
-            transfers.Controls.Add(Caption("Recent Transfers",16,Ink,true),0,0);State(transfers,transferState,1,"No transfers in this session");
-            transferList.Dock=DockStyle.Fill;transferList.BorderStyle=BorderStyle.None;transferList.ForeColor=Ink;transferList.BackColor=PanelColor;
+            var main=Stack(new BufferedTable(),159,34,102,18,260,0);main.Padding=new Padding(26,20,24,18);
+            main.MinimumSize=new Size(733,611);main.BackColor=Canvas;scroller.Controls.Add(main);pageHost=scroller;dashboard=main;
+
+            var hero=new HeroCanvas{Decorated=true,Dock=DockStyle.Fill,Margin=new Padding(0,0,0,12),Padding=new Padding(22,13,24,13)};
+            var heroGrid=Horizontal(-100,134);heroGrid.BackColor=Color.Transparent;
+            var heroCopy=Stack(new BufferedTable(),23,37,24,37,0);heroCopy.BackColor=Color.Transparent;
+            heroCopy.Controls.Add(Caption("DEVICE WORKSPACE",8.6f,Accent,true),0,0);
+            var homeTitle=Caption("Command Center",25,Ink,true);homeTitle.Name="DashboardTitle";heroCopy.Controls.Add(homeTitle,0,1);
+            heroCopy.Controls.Add(Caption("Manage your laptop and phone from one place.",10,Muted),0,2);
+            var pair=new Button{Text="Pair a device",Name="PairDevice"};StyleButton(pair,true);pair.Margin=new Padding(0,3,0,0);pair.Click+=delegate{ShowPairing("");};
+            var pairLane=Horizontal(133,-100);pairLane.Controls.Add(pair,0,0);heroCopy.Controls.Add(pairLane,0,3);
+            heroGrid.Controls.Add(heroCopy,0,0);heroGrid.Controls.Add(new SignalCore(),1,0);
+            hero.Controls.Add(heroGrid);main.Controls.Add(hero,0,0);
+
+            var deviceHeading=Horizontal(-100,114);
+            deviceHeading.Controls.Add(Caption("Devices",15.5f,Ink,true),0,0);
+            var manage=new Button{Text="Manage devices",Name="ManageDevices"};StyleButton(manage,false);
+            manage.Margin=new Padding(0,2,0,6);manage.Click+=delegate{OpenPage(Page.Devices);};deviceHeading.Controls.Add(manage,1,0);
+            main.Controls.Add(deviceHeading,0,1);
+            var devices=Horizontal(-50,13,-50);devices.Margin=new Padding(0,2,0,2);
+            devices.Controls.Add(DeviceCard("laptop","This laptop","WINDOWS",laptopState),0,0);
+            devices.Controls.Add(DeviceCard("phone","Android phone","MOBILE DEVICE",phoneState),2,0);
+            main.Controls.Add(devices,0,2);
+
+            var lower=Horizontal(-55,15,-45);
+            var tools=Stack(new BufferedTable(),35,96,10,96,0);
+            tools.Controls.Add(Caption("Quick actions",15.5f,Ink,true),0,0);
+            var tiles=Horizontal(-50,-50);tiles.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            tiles.Controls.Add(Tile("screen","Remote Control","Use phone as touchpad",()=>OpenPage(Page.Control)),0,0);
+            tiles.Controls.Add(Tile("folder","Browse Files","Open File Explorer",()=>OpenPage(Page.Files),0),1,0);
+            tools.Controls.Add(tiles,0,1);
+            var more=Horizontal(-50,-50);more.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            more.Controls.Add(Tile("transfer","Transfer Files","Send and receive files",()=>OpenPage(Page.Transfers)),0,0);
+            more.Controls.Add(Tile("screen","Screen Share","View the live desktop",()=>OpenPage(Page.ScreenShare),0),1,0);
+            tools.Controls.Add(more,0,3);lower.Controls.Add(tools,0,0);
+
+            var activity=Stack(new BufferedTable(),35,99,10,93,0);
+            activity.Controls.Add(Caption("Session",15.5f,Ink,true),0,0);
+            var state=Card(25,22,28);state.Margin=new Padding(0);
+            state.Controls.Add(Caption("Connection status",11,Ink,true),0,0);
+            var summary=Caption("Sharing is off",9.5f,Accent,true);summary.AutoEllipsis=true;
+            status.TextChanged+=delegate{summary.Text=status.Text;summary.AccessibleDescription=status.Text;};
+            state.Controls.Add(summary,0,1);
+            var revoke=new Button{Text="Connection controls",Name="ConnectionControls"};StyleButton(revoke,false);revoke.Margin=new Padding(0);revoke.Click+=delegate{ShowPairing("");};
+            var bottom=Horizontal(147,-100);bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,2);
+            activity.Controls.Add(state,0,1);
+            var transfers=Card(24,21,0);transfers.Margin=new Padding(0);
+            transfers.Controls.Add(Caption("Recent transfers",11,Ink,true),0,0);State(transfers,transferState,1,"No transfers in this session");
+            transferList.Font=new Font("Segoe UI",9f);transferList.Dock=DockStyle.Fill;transferList.BorderStyle=BorderStyle.None;transferList.ForeColor=Ink;transferList.BackColor=PanelColor;
             transferList.IntegralHeight=false;transferList.AccessibleName="Recent transfers";transfers.Controls.Add(transferList,0,2);
-            lower.Controls.Add(transfers,0,0);
-            var state=Card(35,30,32,0);state.Margin=new Padding(0);
-            state.Controls.Add(Caption("Connection Status",16,Ink,true),0,0);
-            var summary=Caption("Sharing is off",11,Accent,true);status.TextChanged+=delegate{summary.Text=status.Text;};state.Controls.Add(summary,0,1);
-            state.Controls.Add(Caption("Encrypted pairing on local or private networks",10,Muted),0,2);
-            var revoke=new Button{Text="Open connection controls"};StyleButton(revoke,false);revoke.Click+=delegate{ShowPairing("");};
-            var bottom=Stack(new TableLayoutPanel(),38,0);bottom.BackColor=Color.Transparent;bottom.Controls.Add(revoke,0,0);state.Controls.Add(bottom,0,3);
-            lower.Controls.Add(state,2,0);main.Controls.Add(lower,0,4);
+            activity.Controls.Add(transfers,0,3);lower.Controls.Add(activity,2,0);main.Controls.Add(lower,0,4);
+
             Action<string,int,Page> nav=(name,row,page)=>{
-                var n=new NavButton{Text=name,Name="Nav"+page,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(13,0,0,0),SelectedPage=row==1,Selection=row==1?1f:0f};
-                StyleButton(n,false);n.FlatAppearance.BorderSize=0;n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;n.AccessibleDescription=row==1?"Current page":"";
+                var n=new NavButton{Text=name,Name="Nav"+page,Destination=page,SelectedPage=row==2,Selection=row==2?1f:0f};
+                StyleButton(n,false);n.Margin=new Padding(0,2,0,3);n.FlatAppearance.BorderSize=0;n.BackColor=Rail;n.ForeColor=Ink;n.AccessibleDescription=row==2?"Current page":"";
                 n.Click+=delegate{OpenPage(page);};pageButtons.Add(page,n);rail.Controls.Add(n,0,row);
             };
-            nav("Dashboard",1,Page.Dashboard);
-            nav("Control",2,Page.Control);
-            nav("Files",3,Page.Files);
-            nav("Transfer",4,Page.Transfers);
-            nav("Devices",5,Page.Devices);
-            nav("Settings",6,Page.Settings);
+            nav("Dashboard",2,Page.Dashboard);
+            nav("Remote Control",3,Page.Control);
+            nav("Files",4,Page.Files);
+            nav("Transfers",5,Page.Transfers);
+            nav("Devices",6,Page.Devices);
+            nav("Settings",7,Page.Settings);
+
             status.TextChanged+=delegate{RefreshPage();};
-            var footer=Caption("LOCAL LINK"+Environment.NewLine+"Device access requires approval",9,Muted,true);rail.Controls.Add(footer,0,8);
+            var footer=Caption("Device access requires"+Environment.NewLine+"your approval",8.5f,Muted);footer.Margin=new Padding(12,0,0,0);rail.Controls.Add(footer,0,9);
             var trayShow=new ToolStripMenuItem("Open FRIDAY");trayShow.Click+=delegate{ShowWindow();};
             trayStop.Click+=delegate{StopOnRequest("Connection stopped from the tray.");};
             var trayQuit=new ToolStripMenuItem("Quit FRIDAY");trayQuit.Click+=delegate{exiting=true;Close();};
@@ -871,15 +950,15 @@ namespace JarvisLink
         }
 
         private static readonly Color[,] ThemeColors=new Color[,]{
-            {Ink,Color.FromArgb(231,244,255)},
-            {PanelColor,Color.FromArgb(11,27,47)},
-            {Muted,Color.FromArgb(157,188,213)},
+            {Ink,Color.FromArgb(236,242,250)},
+            {PanelColor,Color.FromArgb(21,32,46)},
+            {Muted,Color.FromArgb(164,183,202)},
             {Mint,Color.FromArgb(125,227,243)},
-            {Canvas,Color.FromArgb(5,15,29)},
+            {Canvas,Color.FromArgb(12,19,29)},
             {Accent,Color.FromArgb(105,225,244)},
-            {Pale,Color.FromArgb(15,53,73)},
-            {Edge,Color.FromArgb(31,72,96)},
-            {Rail,Color.FromArgb(7,22,39)},
+            {Pale,Color.FromArgb(25,49,65)},
+            {Edge,Color.FromArgb(42,60,77)},
+            {Rail,Color.FromArgb(15,23,34)},
             {Color.FromArgb(28,124,84),Color.FromArgb(124,226,180)}
         };
 
