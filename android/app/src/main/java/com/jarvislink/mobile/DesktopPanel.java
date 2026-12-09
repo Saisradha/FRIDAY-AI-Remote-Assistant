@@ -46,12 +46,12 @@ final class DesktopPanel extends Dialog {
     private long downAt;
     private final Runnable poll=this::frame;
     DesktopPanel(Context c,Laptop laptop) {
-        super(c,android.R.style.Theme_Material_NoActionBar);
+        super(c,AppAppearance.activityTheme(c));
         this.laptop=laptop;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout root=new LinearLayout(c);root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff261a52,0xff0b1224,0xff073a45}));
+        AppAppearance.bind(root,p->root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,p.dark?new int[]{0xff261a52,0xff0b1224,0xff073a45}:p.map(0xffedf2ff,0xfffbfbff,0xffe1f8f4))));
         root.setPadding(dp(14),dp(10),dp(14),dp(10));
         root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
@@ -75,7 +75,7 @@ final class DesktopPanel extends Dialog {
         controls.addView(controlsBody,new ScrollView.LayoutParams(-1,-2));
         picture=new ImageView(c);picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         picture.setBackgroundColor(0xff080c19);picture.setContentDescription("Laptop primary screen");
-        control=new CheckBox(c);control.setTextColor(Color.WHITE);control.setText("Enable touch and typing");controlsBody.addView(control);
+        control=new CheckBox(c);AppAppearance.bind(control,p->{control.setTextColor(p.ink());control.setButtonTintList(android.content.res.ColorStateList.valueOf(p.map(0xff086e68)));});control.setText("Enable touch and typing");controlsBody.addView(control);
         tools=new LinearLayout(c);tools.setOrientation(LinearLayout.VERTICAL);tools.setVisibility(View.GONE);controlsBody.addView(tools);
         TextView hint=text("Tap to click, hold for right-click, swipe to scroll.",12);tools.addView(hint);
         Button drag=new Button(c);drag.setText("Drag mode: off");drag.setAllCaps(false);
@@ -86,7 +86,7 @@ final class DesktopPanel extends Dialog {
         });
         tools.addView(drag);
         LinearLayout type=new LinearLayout(c);
-        typing=new EditText(c);typing.setTextColor(Color.WHITE);typing.setHintTextColor(0xffb9c9dc);
+        typing=new EditText(c);AppAppearance.bind(typing,p->{typing.setTextColor(p.ink());typing.setHintTextColor(p.soft());typing.setBackgroundTintList(android.content.res.ColorStateList.valueOf(p.map(0xff086e68)));});
         typing.setHint("Type into focused Windows app");typing.setSingleLine(true);typing.setSaveEnabled(false);
         typing.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         typing.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
@@ -206,6 +206,6 @@ final class DesktopPanel extends Dialog {
         super.dismiss();
     }
     private int dp(int i){return Math.round(i*getContext().getResources().getDisplayMetrics().density);}
-    private TextView text(String s,int size){TextView t=new TextView(getContext());t.setText(s);t.setTextSize(size);t.setTextColor(0xffedf7ff);t.setPadding(0,dp(4),0,dp(6));return t;}
+    private TextView text(String s,int size){TextView t=new TextView(getContext());t.setText(s);t.setTextSize(size);AppAppearance.bind(t,p->t.setTextColor(p.ink()));t.setPadding(0,dp(4),0,dp(6));return t;}
     private Button button(String name,Runnable action){Button b=new Button(getContext());b.setAllCaps(false);b.setText(name);b.setOnClickListener(v->action.run());return b;}
 }

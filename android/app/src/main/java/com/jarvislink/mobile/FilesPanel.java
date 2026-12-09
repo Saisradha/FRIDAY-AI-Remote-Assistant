@@ -67,14 +67,13 @@ final class FilesPanel extends Dialog {
     private long lastProgress;
 
     FilesPanel(Activity activity,Laptop laptop){
-        super(activity,android.R.style.Theme_Material_NoActionBar);
+        super(activity,AppAppearance.activityTheme(activity));
         this.owner=activity;this.laptop=laptop;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window w=getWindow(); if(w!=null) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout body=new LinearLayout(owner);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xffedf2ff,0xfffbfbff,0xffe1f8f4}));
+        AppAppearance.bind(body,p->body.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,p.map(0xffedf2ff,0xfffbfbff,0xffe1f8f4))));
         body.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars());
@@ -107,12 +106,12 @@ final class FilesPanel extends Dialog {
 
     private int dp(float n){return Math.round(n*getContext().getResources().getDisplayMetrics().density);}
     private TextView label(String words,int sp,int color){
-        TextView v=new TextView(owner);v.setText(words);v.setTextSize(sp);v.setTextColor(color);return v;
+        TextView v=new TextView(owner);v.setText(words);v.setTextSize(sp);AppAppearance.bind(v,p->v.setTextColor(p.map(color)));return v;
     }
     private Button button(String words,boolean primary){
         Button b=new Button(owner);b.setText(words);b.setAllCaps(false);b.setMinHeight(dp(47));
-        b.setTextColor(primary?android.graphics.Color.WHITE:FG);b.setTypeface(null,android.graphics.Typeface.BOLD);
-        b.setBackgroundTintList(ColorStateList.valueOf(primary?ACCENT:0xffe8effc));
+        b.setTypeface(null,android.graphics.Typeface.BOLD);
+        AppAppearance.bind(b,p->{b.setTextColor(primary?android.graphics.Color.WHITE:p.ink());b.setBackgroundTintList(ColorStateList.valueOf(primary?p.button():p.buttonOutline()));});
         return b;
     }
     private void refresh(){
@@ -223,7 +222,7 @@ final class FilesPanel extends Dialog {
     private void row(String primary,String secondary,Runnable tapped){
         LinearLayout card=new LinearLayout(owner);card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14),dp(9),dp(14),dp(9));card.setMinimumHeight(dp(60));
-        GradientDrawable bg=new GradientDrawable();bg.setColor(0xfaffffff);bg.setStroke(dp(1),0xffd8e4f3);bg.setCornerRadius(dp(17));card.setBackground(bg);
+        AppAppearance.bind(card,p->{GradientDrawable bg=new GradientDrawable();bg.setColor(p.map(0xfaffffff));bg.setStroke(dp(1),p.map(0xffd8e4f3));bg.setCornerRadius(dp(17));card.setBackground(bg);});
         TextView title=label(primary,16,FG),description=label(secondary,13,DIM);
         title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         card.addView(title);card.addView(description);

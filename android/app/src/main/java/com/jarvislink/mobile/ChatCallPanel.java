@@ -60,7 +60,7 @@ final class ChatCallPanel extends Dialog {
     private final Runnable callTimeout=()->{if(active){endCall();bubble(false,"Call ended after 10 minutes. Start it again to keep talking.");}};
 
     ChatCallPanel(Activity owner,Laptop laptop){
-        super(owner,android.R.style.Theme_Material_NoActionBar);
+        super(owner,AppAppearance.activityTheme(owner));
         this.owner=owner;this.laptop=laptop;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window w=getWindow();

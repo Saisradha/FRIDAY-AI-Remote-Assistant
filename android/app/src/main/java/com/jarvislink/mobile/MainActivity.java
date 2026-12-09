@@ -38,14 +38,15 @@ public final class MainActivity extends Activity {
     private boolean busy, listening; private volatile boolean closed;
     private SpeechRecognizer speech;
     private EditText code, command;
-    private TextView state, result, hint;
+    private TextView state, result, hint; private Button appearanceButton; private int resultTone=MINT;
     private Button pair, disconnect, mic, send, live, scan, chat, fileButton; private DesktopPanel panel; private FilesPanel filesPanel; private ChatCallPanel chatPanel;
 
     @Override public void onCreate(Bundle saved) {
+        setTheme(AppAppearance.activityTheme(this));
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(gradient(0xffedf2ff,0xfffbfbff,0xffe1f8f4));
+        AppAppearance.bind(scroll,p->scroll.setBackground(gradient(p.map(0xffedf2ff),p.map(0xfffbfbff),p.map(0xffe1f8f4))));
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets a = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
             v.setPadding(a.left, a.top, a.right, a.bottom);
@@ -65,7 +66,7 @@ public final class MainActivity extends Activity {
         TextView title = label("Your devices, connected.", 30, TEXT);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout hero=card(body);
-        hero.setBackground(gradient(0xffe7e9ff,0xfff6f8ff,0xffd5f7f3));
+        AppAppearance.bind(hero,p->hero.setBackground(gradient(p.map(0xffe7e9ff),p.map(0xfff6f8ff),p.map(0xffd5f7f3))));
         TextView orb=label("F",21,Color.WHITE);
         orb.setGravity(android.view.Gravity.CENTER);orb.setTypeface(null,Typeface.BOLD);
         GradientDrawable glow=gradient(0xff41e7dd,0xff496ddd,0xff5344aa);glow.setShape(GradientDrawable.OVAL);
@@ -77,7 +78,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout pairCard = card(body);
         pairCard.addView(label("Pair your laptop", 20, TEXT));
-        state = label("Not connected", 14, SOFT); state.setTypeface(null,Typeface.BOLD); state.setBackground(shape(0xffecf3fa,20)); state.setPadding(dp(12),dp(9),dp(12),dp(9));
+        state = label("Not connected", 14, SOFT); state.setTypeface(null,Typeface.BOLD); AppAppearance.bind(state,p->{state.setBackground(shape(p.map(0xffecf3fa),20));state.setTextColor(p.map(laptop==null?SOFT:MINT));}); state.setPadding(dp(12),dp(9),dp(12),dp(9));
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(pairCard, state, 6);
         add(pairCard, label("Use your own laptop’s code on trusted home Wi-Fi. Keep the code private.", 14, SOFT), 8);
@@ -104,6 +105,12 @@ public final class MainActivity extends Activity {
         add(desk,live,8);
         fileButton=button("Browse laptop files",false,v->openFilesFromUi());
         add(desk,fileButton,8);
+
+        LinearLayout preferences=card(body);
+        preferences.addView(label("Appearance",20,TEXT));
+        add(preferences,label("Choose a theme for FRIDAY.",14,SOFT),6);
+        appearanceButton=button("", false, v -> showAppearance());
+        add(preferences,appearanceButton,8);
         LinearLayout cmdCard = card(body);
         cmdCard.addView(label("Manual command", 20, TEXT));
         command = field("Type or review what you said", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 160);
@@ -116,7 +123,7 @@ public final class MainActivity extends Activity {
         hint = label("Tap the mic, then review the text before sending.", 14, SOFT);
         add(cmdCard, hint, 6);
         result = label("", 15, MINT);
-        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); AppAppearance.bind(result,p->result.setTextColor(p.map(resultTone)));
         add(cmdCard, result, 8);
 
         LinearLayout presets = card(body);
@@ -129,6 +136,7 @@ public final class MainActivity extends Activity {
                 hint.setText("Review the command above and tap Send command.");
             }), 5);
         }
+        applyAppearance();
         if(saved==null)body.post(()->openChat());
         refresh();
     }
@@ -204,7 +212,7 @@ public final class MainActivity extends Activity {
         if (words.isEmpty()) { result.setText("Say or type a command first."); return; }
         final int match = session;
         busy = true;
-        result.setTextColor(SOFT);
+        resultTone=SOFT;result.setTextColor(AppAppearance.color(this,resultTone));
         result.setText("Sending…");
         refresh();
         io.execute(() -> {
@@ -215,7 +223,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (closed || match != session) return;
                 busy = false;
-                result.setTextColor(outcome.ok ? MINT : WARN);
+                resultTone=outcome.ok?MINT:WARN;result.setTextColor(AppAppearance.color(this,resultTone));
                 result.setText(outcome.message);
                 refresh();
             });
@@ -309,7 +317,31 @@ public final class MainActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
+        applyAppearance();
         if (panel != null && panel.isShowing()) panel.reflow(config);
+    }
+
+    private void showAppearance() {
+        AppAppearance.Mode[] choices=AppAppearance.Mode.values();
+        CharSequence[] names=new CharSequence[choices.length];
+        for(int i=0;i<choices.length;i++)names[i]=choices[i].display;
+        new android.app.AlertDialog.Builder(this,AppAppearance.palette(this).dark
+                ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("Appearance")
+            .setSingleChoiceItems(names,AppAppearance.read(this).ordinal(),(dialog,index)->{
+                AppAppearance.save(this,choices[index]);
+                dialog.dismiss();
+                applyAppearance();
+            })
+            .setNegativeButton("Cancel",null).show();
+    }
+
+    private void applyAppearance() {
+        if(appearanceButton!=null)appearanceButton.setText(AppAppearance.read(this).display);
+        AppAppearance.apply(getWindow());
+        if(panel!=null&&panel.isShowing())AppAppearance.apply(panel.getWindow());
+        if(filesPanel!=null&&filesPanel.isShowing())AppAppearance.apply(filesPanel.getWindow());
+        if(chatPanel!=null&&chatPanel.isShowing())AppAppearance.apply(chatPanel.getWindow());
     }
 
     void openDesktopFromUi() {
@@ -317,14 +349,14 @@ public final class MainActivity extends Activity {
         closeChat(); if(laptop==null)return;
         if(panel!=null&&panel.isShowing())return;
         if(listening)stopSpeech();
-        panel=new DesktopPanel(this,laptop);panel.setOwnerActivity(this);panel.show();
+        panel=new DesktopPanel(this,laptop);panel.setOwnerActivity(this);panel.show();AppAppearance.apply(panel.getWindow());
     }
     void openFilesFromUi() {
         if(closed||busy)return;
         closeChat(); if(laptop==null)return;
         if(filesPanel!=null&&filesPanel.isShowing())return;
         if(listening)stopSpeech();
-        filesPanel=new FilesPanel(this,laptop);filesPanel.setOwnerActivity(this);filesPanel.show();
+        filesPanel=new FilesPanel(this,laptop);filesPanel.setOwnerActivity(this);filesPanel.show();AppAppearance.apply(filesPanel.getWindow());
     }
     private void closeFiles() {
         FilesPanel old=filesPanel;filesPanel=null;
@@ -340,7 +372,7 @@ public final class MainActivity extends Activity {
         if(closed||isFinishing()||busy||(chatPanel!=null&&chatPanel.isShowing()))return;
         if(listening)stopSpeech();
         chatPanel=new ChatCallPanel(this,laptop);
-        chatPanel.setOwnerActivity(this);chatPanel.show();
+        chatPanel.setOwnerActivity(this);chatPanel.show();AppAppearance.apply(chatPanel.getWindow());
     }
     private void closeChat() {
         ChatCallPanel old=chatPanel;
@@ -363,7 +395,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refresh() {
-        state.setTextColor(laptop==null?SOFT:MINT);
+        state.setTextColor(AppAppearance.color(this,laptop==null?SOFT:MINT));
         fileButton.setEnabled(!busy&&laptop!=null);fileButton.setAlpha(fileButton.isEnabled()?1f:.45f);
         chat.setEnabled(!busy); chat.setAlpha(chat.isEnabled()?1f:.45f);
         scan.setEnabled(!busy && laptop == null); scan.setVisibility(laptop==null?View.VISIBLE:View.GONE);
@@ -382,7 +414,7 @@ public final class MainActivity extends Activity {
     private LinearLayout card(LinearLayout parent) {
         LinearLayout view = new LinearLayout(this);
         view.setOrientation(LinearLayout.VERTICAL);
-        view.setBackground(shape(CARD, 23)); view.setElevation(dp(2));
+        AppAppearance.bind(view,p->view.setBackground(shape(p.map(CARD),23))); view.setElevation(dp(2));
         view.setPadding(dp(16), dp(15), dp(16), dp(15));
         add(parent, view, 16);
         return view;
@@ -410,7 +442,7 @@ public final class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(value);
         t.setTextSize(sp);
-        t.setTextColor(color);
+        AppAppearance.bind(t,p->t.setTextColor(p.map(color)));
         return t;
     }
 
@@ -422,10 +454,10 @@ public final class MainActivity extends Activity {
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
         e.setSaveEnabled(false);
         e.setHint(placeholder);
-        e.setTextColor(TEXT);
-        e.setHintTextColor(SOFT);
+        AppAppearance.bind(e,p->{e.setTextColor(p.map(TEXT));e.setHintTextColor(p.map(SOFT));e.setBackground(shape(p.map(BG),9));});
+
         e.setTextSize(15);
-        e.setBackground(shape(BG, 9));
+
         e.setPadding(dp(12), dp(10), dp(12), dp(10));
         e.setMinHeight(dp(48));
         return e;
@@ -436,9 +468,9 @@ public final class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setText(title);
         b.setTextSize(15);
-        b.setTextColor(strong ? Color.WHITE : TEXT); b.setTypeface(null,Typeface.BOLD);
+        b.setTypeface(null,Typeface.BOLD);
         b.setMinHeight(dp(48));
-        b.setBackground(strong ? gradient(0xff087c82,0xff2063a2,0xff5154b7) : shape(0xffeaf0fa,22)); b.setPadding(dp(12),dp(5),dp(12),dp(5));
+        AppAppearance.bind(b,p->{b.setTextColor(strong?Color.WHITE:p.map(TEXT));b.setBackground(strong?gradient(0xff087c82,0xff2063a2,0xff5154b7):shape(p.map(0xffeaf0fa),22));}); b.setPadding(dp(12),dp(5),dp(12),dp(5));
         b.setOnClickListener(l);
         return b;
     }

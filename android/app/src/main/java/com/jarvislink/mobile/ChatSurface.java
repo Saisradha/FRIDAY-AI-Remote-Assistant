@@ -35,7 +35,7 @@ final class ChatSurface {
     ChatSurface(Activity owner) {
         this.owner=owner;
         root=vertical();
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffedf0ff,0xfffafbff,0xffdef7f3}));
+        AppAppearance.bind(root,p->root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,p.map(0xffedf0ff,0xfffafbff,0xffdef7f3))));
         root.setFocusableInTouchMode(true);
         root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets edge=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());
@@ -57,7 +57,7 @@ final class ChatSurface {
         status=label("",12,SOFT);
         status.setPadding(dp(20),0,dp(20),dp(4));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setBackground(shape(0xffe3f5f0,20,0));status.setTextColor(0xff156860);
+        AppAppearance.bind(status,p->{status.setBackground(shape(p.map(0xffe3f5f0),20,0));status.setTextColor(p.map(0xff156860));});
         status.setPadding(dp(12),dp(7),dp(12),dp(7));
         LinearLayout.LayoutParams statusSpace=new LinearLayout.LayoutParams(-1,-2);
         statusSpace.setMargins(dp(17),0,dp(17),dp(6));
@@ -68,7 +68,7 @@ final class ChatSurface {
             Button desktop=tab("Live desktop"); desktop.setOnClickListener(v->main.openDesktopFromUi());
             Button files=tab("Files");files.setOnClickListener(v->main.openFilesFromUi());
             Button voiceTab=tab("Voice");voiceTab.setOnClickListener(v->startVoice());
-            Button current=tab("Chat");current.setTextColor(0xff246676);current.setBackground(shape(0xffdef5f0,18,0));current.setEnabled(false);
+            Button current=tab("Chat");AppAppearance.bind(current,p->{current.setTextColor(p.map(0xff246676));current.setBackground(shape(p.map(0xffdef5f0),18,0));});current.setEnabled(false);
             for(Button m:new Button[]{current,voiceTab,desktop,files}){
                 LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,dp(44),1);slot.setMargins(dp(2),0,dp(2),0);modes.addView(m,slot);
             }
@@ -104,10 +104,10 @@ final class ChatSurface {
         LinearLayout capsule=new LinearLayout(owner);
         capsule.setGravity(Gravity.CENTER_VERTICAL);
         capsule.setPadding(dp(13),dp(4),dp(5),dp(4));
-        capsule.setBackground(shape(SURFACE,28,LINE));
+        AppAppearance.bind(capsule,p->capsule.setBackground(shape(p.map(SURFACE),28,p.map(LINE))));
         composer=new EditText(owner);
-        composer.setTextColor(INK);
-        composer.setHintTextColor(SOFT);
+        AppAppearance.bind(composer,p->{composer.setTextColor(p.map(INK));composer.setHintTextColor(p.map(SOFT));});
+
         composer.setHint("Message FRIDAY");
         composer.setTextSize(16);
         composer.setMinHeight(dp(48));
@@ -150,10 +150,10 @@ final class ChatSurface {
         v.setContentDescription((user?"You: ":"FRIDAY: ")+words);
         v.setMaxWidth(Math.max(dp(160),Math.min(dp(720),getChatWidth()-(user?dp(82):dp(40)))));
         if(user) {
-            v.setBackground(shape(BUBBLE,21,0));
+            AppAppearance.bind(v,p->v.setBackground(shape(p.map(BUBBLE),21,0)));
             v.setPadding(dp(15),dp(11),dp(15),dp(11));
         } else {
-            v.setBackground(shape(SURFACE,21,LINE)); v.setPadding(dp(15),dp(11),dp(15),dp(11));
+            AppAppearance.bind(v,p->v.setBackground(shape(p.map(SURFACE),21,p.map(LINE)))); v.setPadding(dp(15),dp(11),dp(15),dp(11));
         }
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);
         p.gravity=user?Gravity.END:Gravity.START;
@@ -176,8 +176,8 @@ final class ChatSurface {
     private void startVoice(){if(call.isEnabled())call.performClick();}
     private Button tab(String name) {
         Button b=new Button(owner,null,android.R.attr.borderlessButtonStyle);
-        b.setText(name);b.setAllCaps(false);b.setTextSize(12);b.setTextColor(INK);b.setPadding(0,0,0,0);
-        b.setBackground(shape(0xfaffffff,18,LINE));return b;
+        b.setText(name);b.setAllCaps(false);b.setTextSize(12);b.setPadding(0,0,0,0);
+        AppAppearance.bind(b,p->{b.setTextColor(p.map(INK));b.setBackground(shape(p.map(SURFACE),18,p.map(LINE)));});return b;
     }
     private GradientDrawable orb(int a,int b,int c) {
         GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{a,b,c});
@@ -190,7 +190,7 @@ final class ChatSurface {
     private int dp(int n){return Math.round(n*owner.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(owner);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private TextView label(String value,int sp,int color){
-        TextView v=new TextView(owner);v.setText(value);v.setTextSize(sp);v.setTextColor(color);return v;
+        TextView v=new TextView(owner);v.setText(value);v.setTextSize(sp);AppAppearance.bind(v,p->v.setTextColor(p.map(color)));return v;
     }
     private GradientDrawable shape(int fill,int radius,int edge) {
         GradientDrawable result=new GradientDrawable();
@@ -209,21 +209,24 @@ final class ChatSurface {
             setPadding(0,0,0,0);
             setMinWidth(0);setMinimumWidth(0);setMinHeight(0);setMinimumHeight(0);
             setStateListAnimator(null);
-            setIcon(icon,filled);
+            setIcon(icon,filled); AppAppearance.bind(this,this::paintIcon);
         }
         void setIcon(String icon,boolean filled) {
             if(icon.equals(this.icon)&&filled==this.filled)return;
             this.icon=icon;
             this.filled=filled;
+            paintIcon(AppAppearance.palette(owner));
+        }
+        private void paintIcon(AppAppearance.Palette p){
             GradientDrawable content=filled?("end".equals(icon)?shape(0xffd83e61,60,0):orb(0xff27b8ba,0xff5570dd,0xff5848a9)):shape(Color.TRANSPARENT,60,0);
-            setBackground(new RippleDrawable(ColorStateList.valueOf(filled?0x33ffffff:0x1c32688d),content,shape(INK,60,0)));
+            setBackground(new RippleDrawable(ColorStateList.valueOf(filled?0x33ffffff:p.map(0x1c32688d)),content,shape(INK,60,0)));
             invalidate();
         }
         @Override protected void onDraw(Canvas c) {
             c.save();
             c.translate(getWidth()/2f,getHeight()/2f);
             c.scale(dp(1),dp(1));
-            paint.setColor(!isEnabled()?0xff718099:filled?Color.WHITE:INK);
+            paint.setColor(!isEnabled()?0xff718099:filled?Color.WHITE:AppAppearance.color(owner,INK));
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
