@@ -10,6 +10,8 @@ using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace JarvisLink
 {
@@ -70,13 +72,13 @@ namespace JarvisLink
             protected override void OnPaintBackground(PaintEventArgs e)
             {
                 if(Width<3||Height<3)return;
-                e.Graphics.Clear(Canvas);e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                e.Graphics.Clear(Shade(Canvas));e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
                 int r=Math.Min(28,Math.Min(Width-1,Height-1));
                 using(var p=new GraphicsPath()){
                     p.AddArc(0,0,r,r,180,90);p.AddArc(Width-1-r,0,r,r,270,90);
                     p.AddArc(Width-1-r,Height-1-r,r,r,0,90);p.AddArc(0,Height-1-r,r,r,90,90);
-                    p.CloseFigure();using(var fill=new SolidBrush(PanelColor))e.Graphics.FillPath(fill,p);
-                    using(var pen=new Pen(Edge))e.Graphics.DrawPath(pen,p);
+                    p.CloseFigure();using(var fill=new SolidBrush(Shade(PanelColor)))e.Graphics.FillPath(fill,p);
+                    using(var pen=new Pen(Shade(Edge)))e.Graphics.DrawPath(pen,p);
                 }
             }
         }
@@ -106,6 +108,114 @@ namespace JarvisLink
             var t=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=new Padding(0)};
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,a));t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,b));return t;
         }
+        private enum Appearance { System, Light, Dark }
+        private Appearance appearance=Appearance.System;
+        private static bool darkPalette;
+        private readonly ContextMenuStrip settingsMenu=new ContextMenuStrip();
+        private readonly List<ToolStripMenuItem> appearanceItems=new List<ToolStripMenuItem>();
+        private EventHandler darkHandle;
+        private const string AppearanceKey=@"Software\FRIDAY\Preferences";
+        private const string SystemAppearanceKey=@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+        [DllImport("dwmapi.dll",CharSet=CharSet.Unicode)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
+        private static readonly Color DarkPrimary=Color.FromArgb(93,67,187);
+        private static Color Shade(Color c){return ThemeColor(c,false,darkPalette,false);}
+        private static Color ThemeColor(Color c,bool wasDark,bool isDark,bool background)
+        {
+            if(wasDark==isDark||c.A!=255)return c;
+            if(background){
+                if(isDark&&c.ToArgb()==Accent.ToArgb())return DarkPrimary;
+                if(wasDark&&c.ToArgb()==DarkPrimary.ToArgb())return Accent;
+            }
+            int source=wasDark?1:0,destination=isDark?1:0;
+            for(int idx=0;idx<ThemeColors.GetLength(0);idx++)
+                if(c.ToArgb()==ThemeColors[idx,source].ToArgb())return ThemeColors[idx,destination];
+            return c;
+        }
+        private static bool WindowsDark()
+        {
+            try{using(var key=Registry.CurrentUser.OpenSubKey(SystemAppearanceKey)){
+                return key!=null&&Convert.ToInt32(key.GetValue("AppsUseLightTheme",1))==0;
+            }}catch(Exception){return false;}
+        }
+        private void ReadAppearance()
+        {
+            try{using(var key=Registry.CurrentUser.OpenSubKey(AppearanceKey)){
+                Appearance value;
+                if(key!=null&&Enum.TryParse<Appearance>(key.GetValue("Appearance","System").ToString(),true,out value)&&Enum.IsDefined(typeof(Appearance),value))
+                    appearance=value;
+            }}catch(Exception){}
+        }
+        private void ChangeAppearance(Appearance value)
+        {
+            appearance=value;
+            try{using(var key=Registry.CurrentUser.CreateSubKey(AppearanceKey)){if(key!=null)key.SetValue("Appearance",value.ToString(),RegistryValueKind.String);}}
+            catch(Exception){}
+            ApplyAppearance();
+        }
+        private void AddAppearanceChoices(ToolStripItemCollection items)
+        {
+            foreach(Appearance option in new[]{Appearance.System,Appearance.Light,Appearance.Dark}){
+                var selected=option;
+                var item=new ToolStripMenuItem(option.ToString()){Tag=option};
+                item.Click+=delegate{ChangeAppearance(selected);};
+                appearanceItems.Add(item);items.Add(item);
+            }
+        }
+        private static void Recolor(Control c,bool before,bool after)
+        {
+            foreach(Control child in c.Controls)Recolor(child,before,after);
+            Color background=ThemeColor(c.BackColor,before,after,true), foreground=ThemeColor(c.ForeColor,before,after,false);
+            if(c.BackColor.ToArgb()!=background.ToArgb())c.BackColor=background;
+            if(c.ForeColor.ToArgb()!=foreground.ToArgb())c.ForeColor=foreground;
+            c.Invalidate();
+        }
+        private static void TitleBar(Form form)
+        {
+            if(form==null||!form.IsHandleCreated||form.IsDisposed)return;
+            try{
+                int flag=darkPalette?1:0;
+                if(DwmSetWindowAttribute(form.Handle,20,ref flag,4)!=0)DwmSetWindowAttribute(form.Handle,19,ref flag,4);
+            }catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
+        }
+        private sealed class NightMenuColors:ProfessionalColorTable
+        {
+            public override Color ToolStripDropDownBackground{get{return Shade(PanelColor);}}
+            public override Color MenuBorder{get{return Shade(Edge);}}
+            public override Color MenuItemBorder{get{return Shade(Edge);}}
+            public override Color MenuItemSelected{get{return Shade(Pale);}}
+            public override Color MenuItemSelectedGradientBegin{get{return Shade(Pale);}}
+            public override Color MenuItemSelectedGradientEnd{get{return Shade(Pale);}}
+            public override Color ImageMarginGradientBegin{get{return Shade(PanelColor);}}
+            public override Color ImageMarginGradientMiddle{get{return Shade(PanelColor);}}
+            public override Color ImageMarginGradientEnd{get{return Shade(PanelColor);}}
+        }
+        private static void StyleMenu(ToolStrip menu,ToolStripRenderer renderer)
+        {
+            menu.Renderer=renderer;
+            foreach(ToolStripItem item in menu.Items){
+                item.ForeColor=darkPalette?Shade(Ink):SystemColors.ControlText;
+                var sub=item as ToolStripMenuItem;
+                if(sub!=null&&sub.HasDropDownItems)StyleMenu(sub.DropDown,renderer);
+            }
+        }
+        private void ApplyAppearance()
+        {
+            bool pick=appearance==Appearance.Dark||(appearance==Appearance.System&&WindowsDark());
+            bool before=darkPalette;darkPalette=pick;
+            if(before!=pick){Recolor(this,before,pick);if(pairWindow!=null)Recolor(pairWindow,before,pick);}
+            foreach(ToolStripMenuItem item in appearanceItems)item.Checked=(Appearance)item.Tag==appearance;
+            ToolStripRenderer renderer=pick?new ToolStripProfessionalRenderer(new NightMenuColors()):new ToolStripProfessionalRenderer();
+            StyleMenu(settingsMenu,renderer);StyleMenu(trayMenu,renderer);
+            TitleBar(this);TitleBar(pairWindow);
+        }
+        private void OnWindowsAppearanceChanged(object sender,UserPreferenceChangedEventArgs e)
+        {
+            if(e.Category==UserPreferenceCategory.General||e.Category==UserPreferenceCategory.Color||
+               e.Category==UserPreferenceCategory.VisualStyle||e.Category==UserPreferenceCategory.Window)
+                Later(()=>{if(appearance==Appearance.System)ApplyAppearance();});
+        }
         private Form pairWindow;
         private static readonly Color Accent=Color.FromArgb(87,57,226);
         private static readonly Color Pale=Color.FromArgb(237,232,255);
@@ -129,14 +239,14 @@ namespace JarvisLink
                 var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
                 var rect=new Rectangle(0,0,Width-1,Height-1);
                 using(var bounds=Curve(rect,22))
-                using(var blend=new LinearGradientBrush(rect,Color.FromArgb(252,251,255),Color.FromArgb(226,222,255),15f))
-                using(var outline=new Pen(Color.White)){
-                    g.Clear(Canvas);g.FillPath(blend,bounds);
+                using(var blend=new LinearGradientBrush(rect,darkPalette?Color.FromArgb(35,37,50):Color.FromArgb(252,251,255),darkPalette?Color.FromArgb(52,45,74):Color.FromArgb(226,222,255),15f))
+                using(var outline=new Pen(darkPalette?Shade(Edge):Color.White)){
+                    g.Clear(Shade(Canvas));g.FillPath(blend,bounds);
                     var state=g.Save();g.SetClip(bounds);
                     for(int i=0;i<3;i++){
                         float y=30+i*20;
                         using(var wave=new GraphicsPath())
-                        using(var ink=new SolidBrush(Color.FromArgb(24+i*8,144,123,238))){
+                        using(var ink=new SolidBrush(Color.FromArgb(darkPalette?13+i*5:24+i*8,144,123,238))){
                             wave.StartFigure();wave.AddBezier(Width*.43f,Height+10,Width*.63f,-54,Width*.72f,Height*.97f,Width+10,y-53);
                             wave.AddLine(Width+10,y-53,Width+10,Height+10);wave.CloseFigure();g.FillPath(ink,wave);
                         }
@@ -177,8 +287,8 @@ namespace JarvisLink
                     return;
                 }
                 using(var bg=Curve(new Rectangle(21,2,102,102),27))
-                using(var brush=new LinearGradientBrush(new Rectangle(21,2,102,102),type=="logo"?Color.FromArgb(108,74,245):Color.FromArgb(237,231,255),type=="logo"?Color.FromArgb(66,40,207):Color.FromArgb(221,214,253),40f))
-                using(var pen=new Pen(type=="logo"?Color.White:Accent,6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                using(var brush=new LinearGradientBrush(new Rectangle(21,2,102,102),type=="logo"?Color.FromArgb(108,74,245):(darkPalette?Color.FromArgb(56,48,77):Color.FromArgb(237,231,255)),type=="logo"?Color.FromArgb(66,40,207):(darkPalette?Color.FromArgb(43,39,61):Color.FromArgb(221,214,253)),40f))
+                using(var pen=new Pen(type=="logo"?Color.White:Shade(Accent),6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
                     g.FillPath(brush,bg);
                     if(type=="logo"){g.DrawBeziers(pen,new[]{new Point(42,55),new Point(55,53),new Point(60,75),new Point(72,54),new Point(80,37),new Point(87,55),new Point(103,50)});}
                     else if(type=="folder"){g.DrawLines(pen,new[]{new Point(42,71),new Point(42,43),new Point(61,43),new Point(68,50),new Point(101,50),new Point(101,71),new Point(42,71)});}
@@ -213,6 +323,43 @@ namespace JarvisLink
             b.AccessibleName=name;StyleButton(b,false);b.BackColor=PanelColor;b.ForeColor=Ink;b.Click+=delegate{action();};
             art.Cursor=Cursors.Hand;art.Click+=delegate{action();};card.Controls.Add(b,1,0);return card;
         }
+        private string CapabilityGuide(bool desktopMode)
+        {
+            if(session==null)
+                return (desktopMode?"Enable live desktop":"Enable file access")+
+                    " in Connection settings, then start a connection and pair your Android phone.";
+            bool enabled=desktopMode?desktop.Checked:filesAccess.Checked;
+            if(!enabled)
+                return (desktopMode?"Live desktop":"File access")+
+                    " is off for this session. Stop it before changing access in Connection settings.";
+            if(!paired)
+                return (desktopMode?"Live desktop":"File access")+
+                    " is enabled. Pair your Android phone using the six-character code or QR in Connection settings.";
+            return desktopMode?
+                "Live desktop is enabled. On your paired Android phone, open Desktop, then enable touch when you want to control Windows.":
+                "File access is enabled. On your paired Android phone, open Files to browse this laptop and choose a file to upload or download.";
+        }
+        private void ShowCapability(bool desktopMode)
+        {
+            string title=desktopMode?"Remote control":"Laptop files";
+            using(var guide=new Form{Text="FRIDAY - "+title,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(430,198),
+                FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false,BackColor=Canvas,Font=Font,Icon=Icon}){
+                bool controlsNeeded=session==null||!paired||!(desktopMode?desktop.Checked:filesAccess.Checked);
+                var body=Card(33,0,41);body.Padding=new Padding(17,13,17,11);body.Margin=new Padding(0);guide.Controls.Add(body);
+                body.Controls.Add(Caption(title,17,Ink,true),0,0);
+                body.Controls.Add(Caption(CapabilityGuide(desktopMode),10,Muted),0,1);
+                var buttons=controlsNeeded?Horizontal(-70,-30):Horizontal(-100);
+                var close=new Button{Text=controlsNeeded?"Close":"Got it",DialogResult=DialogResult.Cancel};StyleButton(close,!controlsNeeded);
+                if(controlsNeeded){
+                    var controls=new Button{Text="Connection settings",DialogResult=DialogResult.OK};StyleButton(controls,true);
+                    buttons.Controls.Add(controls,0,0);guide.AcceptButton=controls;
+                }else guide.AcceptButton=close;
+                buttons.Controls.Add(close,controlsNeeded?1:0,0);guide.CancelButton=close;body.Controls.Add(buttons,0,2);
+                if(darkPalette)Recolor(guide,false,true);
+                guide.HandleCreated+=delegate{TitleBar(guide);};
+                if(guide.ShowDialog(this)==DialogResult.OK)ShowPairing(session==null?(desktopMode?"desktop":"files"):"");
+            }
+        }
         private void ShowPairing(string purpose)
         {
             if(purpose=="desktop"&&desktop.Enabled)desktop.Checked=true;
@@ -225,6 +372,7 @@ namespace JarvisLink
         {
             pairWindow=new Form{Text="FRIDAY • Pair a phone",StartPosition=FormStartPosition.CenterParent,Size=new Size(455,665),
                 MinimumSize=new Size(405,610),BackColor=Canvas,Font=Font,ShowInTaskbar=false,Icon=Icon};
+            pairWindow.HandleCreated+=delegate{TitleBar(pairWindow);};
             pairWindow.FormClosing+=delegate(object s,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true;pairWindow.Hide();}};
             var connection=Card(35,27,42,59,1,0,31,38);connection.Padding=new Padding(18,12,18,12);connection.Margin=new Padding(0);content=connection;
             pairWindow.Controls.Add(connection);
@@ -292,10 +440,10 @@ namespace JarvisLink
             devices.Controls.Add(second,2,0);main.Controls.Add(devices,0,1);
             main.Controls.Add(Caption("Quick Actions",17,Ink,true),0,2);
             var tiles=Horizontal(-25,-25,-25,-25);tiles.Margin=new Padding(0,0,-9,12);
-            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>ShowPairing("desktop")),0,0);
-            tiles.Controls.Add(Tile("folder","Browse Files","Enable laptop file access",()=>ShowPairing("files")),1,0);
+            tiles.Controls.Add(Tile("screen","Remote Control","Use phone to control PC",()=>ShowCapability(true)),0,0);
+            tiles.Controls.Add(Tile("folder","Browse Files","Enable laptop file access",()=>ShowCapability(false)),1,0);
             tiles.Controls.Add(Tile("transfer","Transfer Files","View session transfers",()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();}),2,0);
-            tiles.Controls.Add(Tile("screen","Screen Share","Pair and view the desktop",()=>ShowPairing("desktop")),3,0);
+            tiles.Controls.Add(Tile("screen","Screen Share","Pair and view the desktop",()=>ShowCapability(true)),3,0);
             main.Controls.Add(tiles,0,3);
             var lower=Horizontal(-52,14,-48);
             var transfers=Card(35,26,0);transfers.Margin=new Padding(0);
@@ -313,24 +461,44 @@ namespace JarvisLink
             Action<string,int,Action> nav=(name,row,action)=>{
                 var n=new Button{Text=name,TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(12,0,0,0)};
                 StyleButton(n,false);n.BackColor=row==1?Pale:rail.BackColor;n.ForeColor=row==1?Accent:Ink;
-                n.Click+=delegate{action();};rail.Controls.Add(n,0,row);
+                n.Click+=delegate{if(row==6)settingsMenu.Show(n,new Point(0,n.Height));else action();};rail.Controls.Add(n,0,row);
             };
             nav("⌂   Dashboard",1,()=>{scroller.ScrollControlIntoView(hero);});
-            nav("▣   Control",2,()=>ShowPairing("desktop"));nav("▤   Files",3,()=>ShowPairing("files"));
+            nav("▣   Control",2,()=>ShowCapability(true));nav("▤   Files",3,()=>ShowCapability(false));
             nav("⇅   Transfer",4,()=>{scroller.ScrollControlIntoView(transferList);transferList.Select();});
-            nav("▣   Devices",5,()=>{scroller.ScrollControlIntoView(devices);ShowPairing("");});
+            nav("▣   Devices",5,()=>{scroller.ScrollControlIntoView(devices);devices.Select();});
             nav("⚙   Settings",6,()=>ShowPairing(""));
             var footer=Caption("LOCAL NETWORK ONLY"+Environment.NewLine+"Sharing requires approval",9,Muted,true);rail.Controls.Add(footer,0,8);
             var trayShow=new ToolStripMenuItem("Open FRIDAY");trayShow.Click+=delegate{ShowWindow();};
             trayStop.Click+=delegate{StopSession("Connection stopped from the tray.");};
             var trayQuit=new ToolStripMenuItem("Quit FRIDAY");trayQuit.Click+=delegate{exiting=true;Close();};
-            trayMenu.Items.AddRange(new ToolStripItem[]{trayShow,trayStop,new ToolStripSeparator(),trayQuit});
+            var connectionSettings=new ToolStripMenuItem("Connection settings");connectionSettings.Click+=delegate{ShowPairing("");};
+            var settingsAppearance=new ToolStripMenuItem("Appearance");AddAppearanceChoices(settingsAppearance.DropDownItems);
+            settingsMenu.Items.AddRange(new ToolStripItem[]{connectionSettings,settingsAppearance});
+            var trayAppearance=new ToolStripMenuItem("Appearance");AddAppearanceChoices(trayAppearance.DropDownItems);
+            trayMenu.Items.AddRange(new ToolStripItem[]{trayShow,trayStop,trayAppearance,new ToolStripSeparator(),trayQuit});
             tray.Icon=Icon;tray.ContextMenuStrip=trayMenu;tray.Text="FRIDAY (stopped)";tray.Visible=true;
             tray.DoubleClick+=delegate{ShowWindow();};tray.BalloonTipClicked+=delegate{if(pending!=null){ShowWindow();ShowPairing("");}};
             FormClosing+=OnClosing;Resize+=delegate{if(WindowState==FormWindowState.Minimized)Hide();};
             deadline.Interval=15000;deadline.Tick+=delegate{StopSession("Startup timed out. Check the network adapter and Node.js.");};
             LoadNetworks();
+            ReadAppearance();ApplyAppearance();
+            darkHandle=delegate{TitleBar(this);};HandleCreated+=darkHandle;
+            SystemEvents.UserPreferenceChanged+=OnWindowsAppearanceChanged;
         }
+
+        private static readonly Color[,] ThemeColors=new Color[,]{
+            {Ink,Color.FromArgb(239,241,248)},
+            {PanelColor,Color.FromArgb(30,32,43)},
+            {Muted,Color.FromArgb(174,179,198)},
+            {Mint,Color.FromArgb(194,177,255)},
+            {Canvas,Color.FromArgb(20,22,30)},
+            {Accent,Color.FromArgb(192,174,255)},
+            {Pale,Color.FromArgb(49,43,68)},
+            {Edge,Color.FromArgb(57,61,77)},
+            {Color.FromArgb(238,237,251),Color.FromArgb(24,26,35)},
+            {Color.FromArgb(28,124,84),Color.FromArgb(124,226,180)}
+        };
 
         private static void StyleButton(Button b, bool primary)
         {
@@ -431,7 +599,7 @@ namespace JarvisLink
             if (session!=p || line.Length>13000) return;
             if(line=="PAIRED")
             {
-                paired=true;phoneState.ForeColor=Color.FromArgb(28,124,84);phoneState.Text="●  Paired to this session";status.Text="Phone paired. Connection active.";status.ForeColor=Mint;return;
+                paired=true;phoneState.ForeColor=Shade(Color.FromArgb(28,124,84));phoneState.Text="●  Paired to this session";status.Text="Phone paired. Connection active.";status.ForeColor=Shade(Mint);return;
             }
             else if(line.StartsWith("TRANSFER ",StringComparison.Ordinal))
             {
@@ -497,8 +665,8 @@ namespace JarvisLink
             if(receivedQr&&receivedCode)
             {
                 deadline.Stop();
-                laptopState.ForeColor=Color.FromArgb(28,124,84);laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text="Scan the QR or enter the private code.";
-                status.ForeColor=Mint;
+                laptopState.ForeColor=Shade(Color.FromArgb(28,124,84));laptopState.Text=share?"●  Desktop session ready":"●  Local session ready";if(!paired)status.Text="Scan the QR or enter the private code.";
+                status.ForeColor=Shade(Mint);
                 tray.Text=share?"FRIDAY (desktop active)":"FRIDAY (voice active)";
             }
         }
@@ -537,8 +705,8 @@ namespace JarvisLink
         {
             deadline.Stop();
             Process p=session;session=null;
-            receivedQr=false;receivedCode=false;paired=false;laptopState.ForeColor=Muted;phoneState.ForeColor=Muted;laptopState.Text="Session stopped";phoneState.Text="Not paired";transferList.Items.Clear();transferState.Text="No transfers in this session";ReplaceQr(null);ClearPair();
-            shortCode.Clear(); status.Text=message;status.ForeColor=Muted;
+            receivedQr=false;receivedCode=false;paired=false;laptopState.ForeColor=Shade(Muted);phoneState.ForeColor=Shade(Muted);laptopState.Text="Session stopped";phoneState.Text="Not paired";transferList.Items.Clear();transferState.Text="No transfers in this session";ReplaceQr(null);ClearPair();
+            shortCode.Clear(); status.Text=message;status.ForeColor=Shade(Muted);
             tray.Text="FRIDAY (stopped)"; SetActive(false);
             if(p!=null){
                 try {
@@ -556,6 +724,7 @@ namespace JarvisLink
         private void OnClosing(object sender, FormClosingEventArgs e)
         {
             if(e.CloseReason==CloseReason.UserClosing&&!exiting){e.Cancel=true; Hide(); return;}
+            SystemEvents.UserPreferenceChanged-=OnWindowsAppearanceChanged; HandleCreated-=darkHandle;settingsMenu.Dispose();
             StopSession("Connection stopped."); if(pairWindow!=null)pairWindow.Dispose(); tray.Visible=false; tray.Dispose(); trayMenu.Dispose(); deadline.Dispose();
         }
 
